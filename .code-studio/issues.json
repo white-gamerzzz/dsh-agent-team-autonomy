@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "queue": false,
+  "issues": [
+    {
+      "id": "2",
+      "status": "REVIEW",
+      "report": "P1 完成：新增持久 remote-outbox、显式 publish/linkRemote 契约及工具入口；发布幂等、unknown 仅 GET 对账、远程唯一键校验与快照恢复。所有指定 node --check/demo、npm run smoke、git diff --check 通过。",
+      "createdAt": "2026-11-27T13:48:00.961Z",
+      "updatedAt": "2026-11-27T13:48:00.961Z"
+    }
+  ]
+}

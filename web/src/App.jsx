@@ -351,7 +351,7 @@ export default function App({ boot }) {
         )}
 
         {SOLO_REPOS ? (
-          <ReposView repos={repos} workspaces={workspaces} act={act} toast={toast} issues={issues} onOpen={pickRepo} selRepo={repo} />
+          <ReposView repos={repos} workspaces={workspaces} dir={(snap && snap.dir) || ''} act={act} toast={toast} issues={issues} onOpen={pickRepo} selRepo={repo} />
         ) : (
         <main className="grid">
           {!SOLO_MONITOR && (
@@ -494,9 +494,65 @@ const MON_FILTERS = {
   fail: (i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status),
 };
 
-/* BH 左侧「仓库列表」面板：授权工作区 → 仓库行（名+简介+状态条）；点行 → 右侧监控面板自动切换 */
-function ReposView({ repos, workspaces, act, toast, issues, onOpen, selRepo }) {
+/* BH 左侧「仓库列表」面板：授权工作区分组；展开状态只在用户操作时写入，轮询不覆盖。 */
+function workspacePathKey(dir) {
+  const raw = String(dir || '').trim();
+  const windows = /^[a-z]:[\\/]/i.test(raw) || /^[\\/]{2}/.test(raw);
+  const unc = /^[\\/]{2}/.test(raw);
+  let key = raw.replace(/[\\/]+/g, windows ? '\\' : '/');
+  if (unc) key = '\\' + key;
+  if (!/^(?:[a-z]:[\\/]|[\\/])$/i.test(key)) key = key.replace(/[\\/]+$/, '');
+  return windows ? key.toLowerCase() : key;
+}
+function relativeRepoPath(dir, base) {
+  const root = String(base || '');
+  const dirKey = workspacePathKey(dir);
+  const rootKey = workspacePathKey(root);
+  if (!root || dirKey === rootKey) return '';
+  const boundary = dirKey.slice(rootKey.length, rootKey.length + 1);
+  if (!dirKey.startsWith(rootKey) || (!/[\\/]$/.test(rootKey) && !/[\\/]/.test(boundary))) return String(dir || '');
+  return String(dir || '').slice(root.length).replace(/^[\\/]+/, '');
+}
+function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo }) {
   const [v, setV] = useState('');
+  const [expanded, setExpanded] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('cs.wsExpanded.v1') || '{}');
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    } catch { return {}; }
+  });
+  const { groups, currentKey } = useMemo(() => {
+    const seen = new Set();
+    const groups = workspaces.filter((workspaceDir) => {
+      const key = workspacePathKey(workspaceDir);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map((workspaceDir) => ({
+      key: workspacePathKey(workspaceDir), dir: workspaceDir, label: workspaceDir, authorized: true, repos: [],
+    }));
+    const byKey = new Map(groups.map((g) => [g.key, g]));
+    const unmatched = [];
+    for (const repo of repos) {
+      const group = repo.workspaceDir && byKey.get(workspacePathKey(repo.workspaceDir));
+      (group ? group.repos : unmatched).push(repo);
+    }
+    const currentRepo = repos.find((r) => workspacePathKey(r.dir) === workspacePathKey(dir));
+    const authorizedCurrent = currentRepo?.workspaceDir && byKey.get(workspacePathKey(currentRepo.workspaceDir));
+    if (authorizedCurrent) {
+      authorizedCurrent.repos.push(...unmatched);
+      return { groups, currentKey: authorizedCurrent.key };
+    }
+    if (!unmatched.length && !currentRepo) return { groups, currentKey: '' };
+    const key = 'current:' + workspacePathKey(dir);
+    groups.push({ key, dir, label: '当前会话', authorized: false, repos: unmatched });
+    return { groups, currentKey: key };
+  }, [repos, workspaces, dir]);
+  const toggle = (key, open) => setExpanded((current) => {
+    const next = { ...current, [key]: !open };
+    try { localStorage.setItem('cs.wsExpanded.v1', JSON.stringify(next)); } catch { /* 无痕模式忽略 */ }
+    return next;
+  });
   const metaOf = (its) => {
     const n = its.length;
     const c = (s) => its.filter((i) => i.status === s).length;
@@ -523,35 +579,43 @@ function ReposView({ repos, workspaces, act, toast, issues, onOpen, selRepo }) {
         <Input size="sm" className="input" placeholder="粘贴工作区绝对路径授权，如 D:\code" value={v} onChange={(e) => setV(e.target.value)} />
         <Button size="sm" color="primary" variant="flat" onPress={() => { const s = v.trim(); if (!s) return toast('填工作区绝对路径', true); setV(''); act('authorize', { wsDir: s }); }}>授权</Button>
       </div>
-      <div className="wslist2">
-        {repos.map((r) => {
-          const its = issues.filter((i) => i.__dir === r.dir);
-          const active = selRepo === r.dir;
+      <div className="wsgroups">
+        {groups.map((g) => {
+          const selected = g.repos.some((r) => r.dir === selRepo);
+          const open = g.key in expanded ? !!expanded[g.key] : g.key === currentKey || selected;
+          const groupIssues = g.repos.flatMap((r) => issues.filter((i) => i.__dir === r.dir));
+          const running = groupIssues.filter((i) => i.status === 'RUNNING').length;
           return (
-            <div key={r.dir} data-st={stOf(its)} className={'wsitem' + (active ? ' active' : '')} onClick={() => onOpen(r.dir, its.length ? String(its[0].id) : undefined)}>
-              <div className="wshd">
-                <span className="wsname">{r.name}</span>
-                <span className="wsmeta">{metaOf(its)}</span>
+            <section className="wsgroup" key={g.key}>
+              <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')} title={g.dir}
+                   onClick={() => toggle(g.key, open)}>
+                <span className="caret">{open ? '▾' : '▸'}</span>
+                <span className="wsdir">{g.label}{g.authorized ? '' : (g.dir ? ' · ' + g.dir : '')}</span>
+                <span className="wsmeta">{g.repos.length} 仓 · {running} 运行</span>
+                {g.authorized && <Button size="sm" variant="light" onPress={(e) => { e.stopPropagation(); act('unauthorize', { wsDir: g.dir }); }}>移除</Button>}
               </div>
-              <div className="wsdesc">{r.desc || '—'}</div>
-            </div>
+              {open && <div className="wslist2 wsgroup-repos">
+                {g.repos.map((r) => {
+                  const its = issues.filter((i) => i.__dir === r.dir);
+                  const active = selRepo === r.dir;
+                  const duplicate = g.repos.filter((other) => other.name === r.name).length > 1;
+                  const relative = duplicate && relativeRepoPath(r.dir, g.dir);
+                  return (
+                    <div key={r.dir} title={r.dir} data-st={stOf(its)} className={'wsitem' + (active ? ' active' : '')} onClick={() => onOpen(r.dir, its.length ? String(its[0].id) : undefined)}>
+                      <div className="wshd">
+                        <span className="wsname">{relative || r.name}</span>
+                        <span className="wsmeta">{metaOf(its)}</span>
+                      </div>
+                      <div className="wsdesc">{r.desc || '—'}</div>
+                    </div>
+                  );
+                })}
+              </div>}
+            </section>
           );
         })}
         {!repos.length && <div className="empty">还没有仓库。粘贴一个工作区绝对路径授权，或让 bot 调 code_studio authorize。</div>}
       </div>
-      {workspaces.length > 0 && (
-        <>
-          <div className="secttl">已授权工作区</div>
-          <div className="wslist">
-            {workspaces.map((w) => (
-              <div key={w} className="wsrow">
-                <span className="wsdir">{w}</span>
-                <Button size="sm" variant="light" onPress={() => act('unauthorize', { wsDir: w })}>移除</Button>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
     </main>
   );
 }
@@ -643,9 +707,6 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
               </div>
               {notice && <div className={'gh-notice' + (notice.bad ? ' bad' : '')} role={notice.bad ? 'alert' : 'status'}>{notice.text}</div>}
             </Modal.Body>
-            <Modal.Footer className="gh-dialog-foot">
-              <Modal.CloseTrigger isDisabled={!!busy}>关闭</Modal.CloseTrigger>
-            </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

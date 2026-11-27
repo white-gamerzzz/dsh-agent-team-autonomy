@@ -75,3 +75,7 @@ description: 多子 Agent 团队与多项目并行开工的协调工具（code-s
 - 主会话（你）不直接 write/edit/pwsh 到仓库代码路径——改动手艺活全在副本里的子会话干。
 - 副本目录 `.code-studio/worktrees/issue-<id>` 合并成功才自动清；合并失败留着当现场，不要手动删。
 - 中止一单用 `code_studio` `{action:"cancel", id}`（落 FAILED），不要假装它没存在过。
+
+## 相关规范
+
+- 协作与合并（GitHub 同步机/双轨提单/标签模板/PR 流程/CI 红处理/极端情况裁决）：见 `docs/collaboration.md`。

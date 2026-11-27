@@ -315,6 +315,52 @@ html[data-theme=dark] .toast{background:#e8eaf1;color:#0e1015}
 .app.solo-repos button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
 .app.solo-repos .empty{border:2px dashed var(--line);border-radius:0;font-family:var(--px);font-size:12px;padding:22px;text-align:center}
 
+/* ===== GitHub 设置悬浮窗：portal 到 body，自带像素主题 ===== */
+.gh-gear{font-family:var(--px);font-size:15px;line-height:1;min-width:28px}
+.gh-modal-backdrop{display:flex;align-items:center;justify-content:center;background:rgba(8,10,16,.46)}
+.gh-modal-container{display:flex;align-items:center;justify-content:center;width:100%;padding:12px}
+.gh-dialog{
+  --px:'Fusion Pixel 12px Proportional SC',monospace;
+  display:flex;flex-direction:column;width:min(440px,calc(100vw - 24px));
+  max-height:calc(100dvh - 24px);min-width:0;overflow:hidden;
+  color:var(--text);background:var(--card);border:2px solid var(--line);
+  border-radius:0;box-shadow:3px 3px 0 #000;font-family:var(--px);
+}
+.gh-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;
+  padding:12px 14px;border-bottom:2px solid var(--line);min-width:0}
+.gh-dialog-head h2,.gh-dialog-head [data-slot='heading']{margin:0;min-width:0;font-size:14px;line-height:1.35;
+  font-family:var(--px);font-weight:400;text-shadow:2px 2px 0 #000;overflow-wrap:anywhere}
+.gh-dialog-body{display:flex;flex-direction:column;gap:14px;min-height:0;min-width:0;overflow:auto;padding:14px;overscroll-behavior:contain}
+.gh-status{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:2px solid var(--line);overflow-wrap:anywhere}
+.gh-status b{font-size:11px;font-weight:400;color:var(--text)}
+.gh-status span{font-size:10px;color:var(--muted)}
+.gh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.gh-field>label{font-size:11px;color:var(--muted)}
+.gh-inline{display:flex;align-items:center;gap:8px;min-width:0}
+.gh-inline .input,.gh-inline input{flex:1;min-width:0;border:2px solid var(--line)!important;border-radius:0!important;
+  box-shadow:2px 2px 0 #000;background:var(--card-2)}
+.gh-hint{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.gh-setting{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0;
+  padding:9px 10px;border:2px solid var(--line);box-shadow:2px 2px 0 #000}
+.gh-setting>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.gh-setting b{font-size:12px;font-weight:400}
+.gh-setting span{font-size:10px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.gh-setting [data-slot='switch']{flex:none}
+.gh-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.gh-dialog button{font-family:var(--px);font-size:11px;border:2px solid var(--line)!important;border-radius:0!important;
+  box-shadow:2px 2px 0 #000;background:var(--card-2);color:var(--text)}
+.gh-dialog button:active{transform:translate(1px,1px);box-shadow:1px 1px 0 #000}
+.gh-dialog button:focus-visible,.gh-dialog input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.gh-dialog-foot{display:flex;justify-content:flex-end;flex:none;padding:10px 14px;border-top:2px solid var(--line)}
+.gh-notice{font-size:11px;line-height:1.45;padding:7px 9px;border:2px solid var(--line);overflow-wrap:anywhere}
+.gh-notice.bad{border-color:var(--fail);color:var(--fail)}
+@media (max-width:360px){
+  .gh-modal-container{padding:6px}
+  .gh-dialog{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}
+  .gh-dialog-head,.gh-dialog-body,.gh-dialog-foot{padding-left:10px;padding-right:10px}
+  .gh-inline{flex-wrap:wrap}
+  .gh-inline .input,.gh-inline input{flex-basis:100%}
+}
 /* ===== 监控面板 v2：生长树 + 像素时间轴（只作用 ?view=monitor） ===== */
 .app.solo-monitor{
   --px:'Fusion Pixel 12px Proportional SC',monospace;

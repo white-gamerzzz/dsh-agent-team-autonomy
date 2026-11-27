@@ -38,9 +38,17 @@ h1{font-family:var(--px);font-size:18px;letter-spacing:1px;text-shadow:2px 2px 0
 
 /* ---------- ② 生长树：细线 S 弯 + 高清像素节点 + 生长动画 ---------- */
 .treesvg text{font-family:var(--px);font-size:11px;fill:var(--sub)}
+/* Canvas 主干层叠：canvas 垫底、SVG 分支在上；滚动条隐藏，由 .tscroll 充当 */
+.treewrap{overflow-x:auto;scrollbar-width:none;border:2px solid var(--line);background:var(--card);box-shadow:3px 3px 0 #000}
+.treewrap::-webkit-scrollbar{display:none}
+.treeinner{position:relative;width:1480px;height:220px}
+.treeinner canvas{position:absolute;left:0;top:0}
+.treeinner svg{position:relative;display:block}
+.tscroll{position:relative;height:16px;margin-top:10px;border:2px solid var(--line);background:var(--card);cursor:ew-resize;touch-action:none;user-select:none}
+.tscursor{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--accent) 35%,transparent);border-left:2px solid var(--accent);border-right:2px solid var(--accent);pointer-events:none}
 .gpath{transition:stroke-dashoffset .9s linear}
 .orb{transform-box:fill-box;transform-origin:center;
-  transition:transform .45s steps(7),opacity .35s linear}
+  transition:transform .22s ease-out,opacity .2s linear}
 .orb.hidden{transform:scale(0)}
 .orb.fade{transform:scale(.15);opacity:0}
 .orb.pulse{animation:orb-pulse .35s steps(3)}

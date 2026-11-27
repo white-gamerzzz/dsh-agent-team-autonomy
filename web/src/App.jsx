@@ -5,6 +5,8 @@ import { Card } from '@heroui/react/card';
 import { Input } from '@heroui/react/input';
 import { SearchField } from '@heroui/react/search-field';
 import { Tooltip } from '@heroui/react/tooltip';
+import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
+import { createTimeline } from './pixel/timeline.js';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
 const DIR = () => (window.__STUDIO__ && window.__STUDIO__.dir) || '';
@@ -26,6 +28,91 @@ const tagOf = (s) => (s === 'DONE' ? 'done'
 
 /* 主题已交还宿主：颜色/深浅色全部走 studio.css 的 --dsw-alias 令牌 +
    main.jsx 的 syncTheme 跟随，不再有面板自绘背景/玻璃/渐变。 */
+
+// ---- 像素生长树 + 时间轴（监控面板 v2，真实数据直绘） ----
+function PixelBoard({ issues, sel, onSelect }) {
+  const svgRef = useRef(null);
+  const cvRef = useRef(null);
+  const tlRef = useRef(null);
+  const wrapRef = useRef(null);
+  const inst = useRef({});
+  const roundsRef = useRef([]);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  // 时间轴缩放（Alt+滚轮，剪辑软件式）：z ∈ [0.35,3]，只拉伸水平几何，记忆在 localStorage
+  const [zoom, setZoom] = useState(() => {
+    const v = Number(localStorage.getItem('cs.zoom'));
+    return v >= 0.35 && v <= 3 ? v : 1;
+  });
+  const zoomRef = useRef(zoom);
+  const pendingScroll = useRef(null); // 缩放后要设置的 scrollLeft（锚点保持）
+  useEffect(() => {
+    inst.current.tree = createGrowthTree(svgRef.current, {
+      onSelect: (id) => onSelectRef.current(id),
+      canvas: cvRef.current, wrap: wrapRef.current,
+    });
+    inst.current.tl = createTimeline(tlRef.current, {
+      onScroll: (px) => { if (wrapRef.current) wrapRef.current.scrollLeft = px; },
+      onPickRound: (ri) => {
+        const r = roundsRef.current[ri];
+        if (!r || !r.items.length) return;
+        onSelectRef.current(r.items[0].id);
+        if (wrapRef.current) wrapRef.current.scrollLeft = Math.max(0, r.x0 - 60);
+      },
+    });
+    const wrap = wrapRef.current;
+    inst.current.onWrapScroll = () => inst.current.tl.sync({
+      scrollLeft: wrap.scrollLeft, clientWidth: wrap.clientWidth, scrollWidth: wrap.scrollWidth,
+    });
+    wrap.addEventListener('scroll', inst.current.onWrapScroll);
+    // Alt+滚轮缩放：以鼠标位置为锚，锚点指的轮次缩放后保持不动
+    const onWheel = (e) => {
+      if (!e.altKey) return;
+      e.preventDefault();
+      const zOld = zoomRef.current;
+      const zNew = Math.min(3, Math.max(0.35, zOld * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      if (Math.abs(zNew - zOld) < 0.001) return;
+      const rect = wrap.getBoundingClientRect();
+      const anchor = Math.max(0, Math.min(wrap.clientWidth, e.clientX - rect.left));
+      const px = wrap.scrollLeft + anchor;
+      zoomRef.current = zNew;
+      try { localStorage.setItem('cs.zoom', String(zNew)); } catch { /* ignore */ }
+      pendingScroll.current = px * (zNew / zOld) - anchor;
+      setZoom(zNew);
+    };
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+    const tlEl = tlRef.current;
+    if (tlEl) tlEl.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      wrap.removeEventListener('scroll', inst.current.onWrapScroll);
+      wrap.removeEventListener('wheel', onWheel);
+      if (tlEl) tlEl.removeEventListener('wheel', onWheel);
+      if (inst.current.tree && inst.current.tree.stop) inst.current.tree.stop();
+    };
+  }, []);
+  useEffect(() => {
+    const rounds = buildRounds(issues, 2, zoom);
+    roundsRef.current = rounds;
+    if (inst.current.tree) inst.current.tree.update(issues, sel, zoom);
+    if (inst.current.tl) inst.current.tl.update(rounds);
+    if (pendingScroll.current != null && wrapRef.current) {
+      wrapRef.current.scrollLeft = Math.max(0, pendingScroll.current);
+      pendingScroll.current = null;
+    }
+    if (inst.current.onWrapScroll) inst.current.onWrapScroll();
+  }, [issues, sel, zoom]);
+  return (
+    <div className="pxboard">
+      <div className="gtreewrap" ref={wrapRef}>
+        <div className="gtreeinner">
+          <canvas ref={cvRef} className="gtreecv" height="220" />
+          <svg ref={svgRef} className="gtree" height="220" />
+        </div>
+      </div>
+      <div ref={tlRef} />
+    </div>
+  );
+}
 
 // ---- 工作状态图 ----
 function Graph({ issues }) {
@@ -182,6 +269,10 @@ export default function App({ boot }) {
   /* 监控面板只看选中仓库（BH 双面板模式）；没选仓库就看全部 */
   const monIssues = SOLO_MONITOR && repo ? issues.filter((i) => i.__dir === repo) : issues;
   const repoMeta = repo ? repos.find((r) => r.dir === repo) : undefined;
+  /* 统计卡点击 = 按状态过滤底部 issue 列表，再点一次取消；生长树始终显示全貌 */
+  const [monFilter, setMonFilter] = useState(null);
+  const pickFilter = (st) => setMonFilter((cur) => (cur === st ? null : st));
+  const listIssues = monFilter ? monIssues.filter(MON_FILTERS[monFilter]) : monIssues;
 
   const cRun = monIssues.filter((i) => i.status === 'RUNNING').length;
   const cReview = monIssues.filter((i) => i.status === 'REVIEW').length;
@@ -320,41 +411,63 @@ export default function App({ boot }) {
             {SOLO_MONITOR && (
               <div className="monrepo">
                 <span className="tname">{repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '全部仓库')}</span>
-                {repo && <Button size="sm" variant="light" onPress={() => pickRepo('')}>看全部</Button>}
+                {!SOLO_MONITOR && repo && <Button size="sm" variant="light" onPress={() => pickRepo('')}>看全部</Button>}
               </div>
             )}
-            <section className="mon">
-              <Mc b={cRun} label="进行中" /><Mc b={cReview} label="待合并" /><Mc b={cQueue} label="待派" /><Mc b={cDone} label="已完成" />
-              <Mc b={cFail} label="异常" /><Mc b={groups.length} label="仓库" /><Mc b={srcName} label="数据源" />
-            </section>
-            {SOLO_MONITOR && (
-              <div className="tree">
-                {!monIssues.length && <div className="empty">这个仓库还没有 issue</div>}
-                {monIssues.map((it) => {
-                  const id = String(it.id);
-                  return (
-                    <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(it.status)} onClick={() => pickSel(id)}>
-                      <span className="iav"><i>{'#' + id}</i></span>
-                      <div className="imid">
-                        <div className="ittl">{it.title || it.body || '(untitled)'}</div>
-                        <div className="isub"><span className="ist">{it.status || '待派'}</span>{Array.isArray(it.tags) && it.tags.length > 0 && <span className="ireg">{'· ' + it.tags.join(',')}</span>}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <div className="secttl">工作状态
+            <div className="secttl">{SOLO_MONITOR && repo ? '生长树' : '工作状态'}
               <span className="legend"><i className="d" />完成 <i className="v" />待合并 <i className="r" />进行 <i className="f" />失败</span>
             </div>
-            <Graph issues={monIssues} />
-            <div className="secttl">报告
-              <span className="acts">
-                <Button size="sm" color="success" isDisabled={!(selIssue && selIssue.status === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
-                <Button size="sm" variant="flat" isDisabled={!(selIssue && selIssue.status === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
-              </span>
-            </div>
-            <Report issue={selIssue} />
+            {SOLO_MONITOR && !repo
+              ? <div className="monempty">在左侧「仓库」面板点选一个仓库，这里显示它的生长树与报告（仓库列表里授权过的目录会出现在那边）</div>
+              : SOLO_MONITOR && repo
+                ? <PixelBoard issues={monIssues} sel={sel} onSelect={pickSel} />
+                : <Graph issues={monIssues} />}
+            <section className="mon">
+              <Mc b={cRun} label="进行中" st="run" active={monFilter === 'run'} onPick={pickFilter} />
+              <Mc b={cReview} label="待合并" st="review" active={monFilter === 'review'} onPick={pickFilter} />
+              <Mc b={cQueue} label="待派" st="queue" active={monFilter === 'queue'} onPick={pickFilter} />
+              <Mc b={cDone} label="已完成" st="done" active={monFilter === 'done'} onPick={pickFilter} />
+              <Mc b={cFail} label="异常" st="fail" active={monFilter === 'fail'} onPick={pickFilter} />
+              <Mc b={groups.length} label="仓库" /><Mc b={srcName} label="数据源" />
+            </section>
+            {SOLO_MONITOR ? (
+              <div className="monbottom">
+                <div className="tree">
+                  {!listIssues.length && <div className="empty">{monFilter ? '该状态暂无 issue，再点一次统计卡取消筛选' : '这个仓库还没有 issue'}</div>}
+                  {listIssues.map((it) => {
+                    const id = String(it.id);
+                    return (
+                      <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(it.status)} onClick={() => pickSel(id)}>
+                        <span className="iav"><i>{'#' + id}</i></span>
+                        <div className="imid">
+                          <div className="ittl">{it.title || it.body || '(untitled)'}</div>
+                          <div className="isub"><span className="ist">{it.status || '待派'}</span>{Array.isArray(it.tags) && it.tags.length > 0 && <span className="ireg">{'· ' + it.tags.join(',')}</span>}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="monreport">
+                  <div className="secttl">报告
+                    <span className="acts">
+                      <Button size="sm" color="success" isDisabled={!(selIssue && selIssue.status === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
+                      <Button size="sm" variant="flat" isDisabled={!(selIssue && selIssue.status === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
+                    </span>
+                  </div>
+                  <Report issue={selIssue} />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="secttl">报告
+                  <span className="acts">
+                    <Button size="sm" color="success" isDisabled={!(selIssue && selIssue.status === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
+                    <Button size="sm" variant="flat" isDisabled={!(selIssue && selIssue.status === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
+                  </span>
+                </div>
+                <Report issue={selIssue} />
+              </>
+            )}
           </section>
         </main>
         )}
@@ -364,9 +477,23 @@ export default function App({ boot }) {
     </div>
   );
 }
-function Mc({ b, label }) {
-  return <Card className="mcard" shadow="none"><b>{b}</b><span>{label}</span></Card>;
+function Mc({ b, label, st, active, onPick }) {
+  return (
+    <Card
+      className={'mcard' + (st ? ' clickable' : '') + (active ? ' active' : '')}
+      shadow="none"
+      onClick={st ? () => onPick(st) : undefined}
+    ><b>{b}</b><span>{label}</span></Card>
+  );
 }
+/* 统计卡筛选口径与 cRun/cReview/cQueue/cDone/cFail 完全一致 */
+const MON_FILTERS = {
+  run: (i) => i.status === 'RUNNING',
+  review: (i) => i.status === 'REVIEW',
+  queue: (i) => !i.status || i.status === 'READY' || i.status === 'PENDING',
+  done: (i) => i.status === 'DONE',
+  fail: (i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status),
+};
 
 /* BH 左侧「仓库列表」面板：授权工作区 → 仓库行（名+简介+状态条）；点行 → 右侧监控面板自动切换 */
 function ReposView({ repos, workspaces, act, toast, issues, onOpen, selRepo }) {

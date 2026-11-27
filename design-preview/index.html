@@ -28,13 +28,17 @@
   </div>
 
   <!-- ② 生长树（components/pixel-art.js + growth-tree.js） -->
-  <div class="sect">② 项目生长树 <span class="tag">轮次区间 · 五色状态节点</span></div>
+  <div class="sect">② 项目生长树 <span class="tag">Canvas 主干 · 首尾不可见 · 涌动波</span></div>
   <div class="card">
-    <div class="sub">状态全靠节点颜色，与五种统计卡一致：灰=待派 → 橙=进行中 → 蓝=待合并 → 绿=已完成；红=异常。曲线只表示从主干分出（中性色，无回弯）；一轮全部完成 = 轮末版本节点亮绿。</div>
+    <div class="sub">主干整条统一主题色（--accent），从头到尾完全覆盖；涌动光效继承主题色、向白色亮化（波头最亮→核心→主题色尾迹渐隐，无纯白）：从上一已亮版本节点生成，涌向最右进行中节点，起步加速、到达前减速，送达瞬间该节点脉冲一次。分支曲线随节点状态着色（灰/橙/蓝/绿/红）。下方滚动条拖动平移画布。</div>
     <button class="pxbtn" id="treplay">▶ 重新生长</button>
-    <div class="tree">
-      <svg class="treesvg" id="tree" width="100%" height="220" viewBox="0 0 900 220" preserveAspectRatio="xMinYMid meet"></svg>
+    <div class="treewrap" id="treewrap">
+      <div class="treeinner">
+        <canvas id="trunkcv"></canvas>
+        <svg class="treesvg" id="tree" width="1480" height="220" viewBox="0 0 1480 220"></svg>
+      </div>
     </div>
+    <div class="tscroll" id="tscroll"><div class="tscursor" id="tscursor"></div></div>
   </div>
 
   <!-- ③ 统计卡兼筛选（components/issues.js） -->
@@ -73,6 +77,7 @@
 </div>
 
 <script src="components/pixel-art.js"></script>
+<script src="components/trunk-canvas.js"></script>
 <script src="components/growth-tree.js"></script>
 <script src="components/timeline.js"></script>
 <script src="components/issues.js"></script>

@@ -5,6 +5,8 @@ import { Card } from '@heroui/react/card';
 import { Input } from '@heroui/react/input';
 import { SearchField } from '@heroui/react/search-field';
 import { Tooltip } from '@heroui/react/tooltip';
+import { Modal } from '@heroui/react/modal';
+import { Switch } from '@heroui/react/switch';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
 const DIR = () => (window.__STUDIO__ && window.__STUDIO__.dir) || '';
@@ -105,6 +107,7 @@ export default function App({ boot }) {
   /* 窄面板（DSH 右栏）默认分体：一次只显示一个窗格，rail 的窗格按钮切换 */
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
+  const [ghOpen, setGhOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const lastErrRef = useRef(null);
@@ -152,7 +155,7 @@ export default function App({ boot }) {
       if (r && r.text) toast(r.text, r.ok === false);
       await load();
       return r;
-    } catch (e) { toast(e.message, true); return null; }
+    } catch (e) { toast(e.message, true); return { ok: false, error: e.message }; }
   }, [load, toast]);
 
   const issues = (snap && snap.issues) || [];
@@ -188,7 +191,8 @@ export default function App({ boot }) {
   const cDone = monIssues.filter((i) => i.status === 'DONE').length;
   const cFail = monIssues.filter((i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status)).length;
   const cQueue = monIssues.filter((i) => !i.status || i.status === 'READY' || i.status === 'PENDING').length;
-  const srcName = snap && snap.github && snap.github.enabled ? 'GitHub' : (snap && snap.watch && snap.watch.enabled ? '收件箱' : '本地');
+  const gh = (repo && snap && snap.githubByRepo && snap.githubByRepo[repo]) || (snap && snap.github) || {};
+  const srcName = gh.enabled ? 'GitHub' : (snap && snap.watch && snap.watch.enabled ? '收件箱' : '本地');
 
   const selIssue = issues.find((i) => String(i.id) === sel);
 
@@ -200,7 +204,6 @@ export default function App({ boot }) {
   const railOn = (id) => (id === 'rRegion' ? !sideCollapsed : id === 'rSrc' ? srcOpen : false);
 
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
-  const gh = (snap && snap.github) || {};
 
   return (
     <div className={'app' + (sideCollapsed ? ' side-collapsed' : '') + (SOLO_REPOS ? ' solo-repos' : '') + (SOLO_MONITOR ? ' solo-monitor' : '')}>
@@ -253,14 +256,6 @@ export default function App({ boot }) {
             <Button size="sm" variant="flat" className={'chip' + (watchOn ? ' on' : '')} onPress={() => act(watchOn ? 'watchOff' : 'watchOn')}>
               监听 <b>{watchOn ? '开' : '关'}</b>
             </Button>
-            <span className="sep" />
-            <span className="lbl">GitHub</span><b className={'val' + (gh.enabled ? ' ok' : '')}>{gh.repo || '未绑定'}</b>
-            <GhBind act={act} toast={toast} />
-            <Button size="sm" variant="light" onPress={() => act('githubOff')}>解绑</Button>
-            <span className="sep" />
-            <span className="lbl">PAT</span><b className={'val' + (snap && snap.hasToken ? ' ok' : '')}>{snap && snap.hasToken ? '已存' : '未存'}</b>
-            <PatSave act={act} toast={toast} />
-            <Button size="sm" variant="light" onPress={() => act('tokenOff')}>清除</Button>
           </section>
         )}
 
@@ -320,6 +315,7 @@ export default function App({ boot }) {
             {SOLO_MONITOR && (
               <div className="monrepo">
                 <span className="tname">{repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '全部仓库')}</span>
+                {repoMeta && <Button size="sm" variant="light" className="gh-gear" aria-label={`${repoMeta.name} GitHub 设置`} title="GitHub 设置" onPress={() => setGhOpen(true)}>⚙</Button>}
                 {repo && <Button size="sm" variant="light" onPress={() => pickRepo('')}>看全部</Button>}
               </div>
             )}
@@ -360,6 +356,9 @@ export default function App({ boot }) {
         )}
       </div>
 
+      {SOLO_MONITOR && repoMeta && ghOpen && (
+        <GithubSettings key={repo} repoDir={repo} repoName={repoMeta.name} gh={gh} act={act} onClose={() => setGhOpen(false)} />
+      )}
       {toastMsg && <div className={'toast show' + (toastMsg.bad ? ' bad' : '')}>{toastMsg.msg}</div>}
     </div>
   );
@@ -430,22 +429,100 @@ function ReposView({ repos, workspaces, act, toast, issues, onOpen, selRepo }) {
   );
 }
 
-function GhBind({ act, toast }) {
-  const [v, setV] = useState('');
+function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
+  const [slug, setSlug] = useState(gh.repo || '');
+  const [enabled, setEnabled] = useState(!!gh.enabled);
+  const [autoMerge, setAutoMerge] = useState(!!gh.autoMerge);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState(null);
+  const busyRef = useRef(false);
+  const patRef = useRef(null);
+  const run = async (op, extra = {}) => {
+    if (busyRef.current) return null;
+    busyRef.current = true;
+    setBusy(op);
+    setNotice(null);
+    try {
+      const result = await act(op, { ...extra, repoDir });
+      const text = result?.error || result?.text || (result?.ok === false ? '操作失败。' : '操作完成。');
+      setNotice({ bad: result?.ok === false, text });
+      return result;
+    } finally {
+      busyRef.current = false;
+      setBusy('');
+    }
+  };
+  const saveConfig = async (patch) => {
+    const result = await run('github', patch);
+    if (result?.ok) {
+      if (patch.repo !== undefined) setSlug(patch.repo);
+      if (patch.enabled !== undefined) setEnabled(patch.enabled);
+      if (patch.autoMerge !== undefined) setAutoMerge(patch.autoMerge);
+    }
+  };
   return (
-    <>
-      <Input size="sm" className="input" placeholder="owner/repo" value={v} onChange={(e) => setV(e.target.value)} />
-      <Button size="sm" variant="flat" onPress={() => { const s = v.trim(); if (!s) return toast('填 owner/repo', true); act('github', { repo: s }); }}>绑定</Button>
-    </>
-  );
-}
-function PatSave({ act, toast }) {
-  const [v, setV] = useState('');
-  return (
-    <>
-      <Input size="sm" type="password" className="input" placeholder="ghp_…" value={v} onChange={(e) => setV(e.target.value)} />
-      <Button size="sm" variant="flat" onPress={() => { const s = v.trim(); if (!s) return toast('粘贴 PAT', true); setV(''); act('token', { token: s }); }}>保存</Button>
-    </>
+    <Modal.Root isOpen onOpenChange={(open) => { if (!open && !busyRef.current) onClose(); }}>
+      <Modal.Backdrop className="gh-modal-backdrop" isDismissable={!busy} isKeyboardDismissDisabled={!!busy}>
+        <Modal.Container className="gh-modal-container">
+          <Modal.Dialog className="gh-dialog" aria-label={`${repoName} GitHub 设置`}>
+            <Modal.Header className="gh-dialog-head">
+              <Modal.Heading>GitHub 设置 · {repoName}</Modal.Heading>
+              <Modal.CloseTrigger aria-label="关闭 GitHub 设置" isDisabled={!!busy}>×</Modal.CloseTrigger>
+            </Modal.Header>
+            <Modal.Body className="gh-dialog-body">
+              <div className="gh-status" role="status">
+                <b>{gh.repo ? `已绑定 ${gh.repo}` : '未绑定 GitHub'}</b>
+                <span>{gh.enabled ? '自动同步已开' : '自动同步已关'} · {gh.hasToken ? 'PAT 已保存' : 'PAT 未设置'} · autoMerge {gh.autoMerge ? '已开' : '关'}</span>
+              </div>
+              <div className="gh-field">
+                <label htmlFor="gh-repo-slug">仓库（owner/repo）</label>
+                <div className="gh-inline">
+                  <Input id="gh-repo-slug" autoFocus size="sm" className="input" placeholder="owner/repo" value={slug} isDisabled={!!busy} onChange={(e) => setSlug(e.target.value)} />
+                  <Button size="sm" variant="flat" isDisabled={!!busy || !slug.trim()} onPress={() => saveConfig({ repo: slug.trim() })}>绑定</Button>
+                </div>
+              </div>
+              <div className="gh-setting">
+                <div><b>自动同步</b><span>后台轮询不影响手动同步</span></div>
+                <Switch aria-label="自动同步" isSelected={enabled} isDisabled={!!busy} onChange={(value) => saveConfig({ enabled: value })}>
+                  <Switch.Content><Switch.Control><Switch.Thumb /></Switch.Control></Switch.Content>
+                </Switch>
+              </div>
+              <div className="gh-setting">
+                <div><b>autoMerge</b><span>默认关闭；仍需 automerge 标签、独立审查与 CI 通过。</span></div>
+                <Switch aria-label="autoMerge" isSelected={autoMerge} isDisabled={!!busy} onChange={(value) => saveConfig({ autoMerge: value })}>
+                  <Switch.Content><Switch.Control><Switch.Thumb /></Switch.Control></Switch.Content>
+                </Switch>
+              </div>
+              <div className="gh-field">
+                <label htmlFor="gh-pat">GitHub PAT（{gh.hasToken ? '已保存' : '未保存'}）</label>
+                <div className="gh-inline">
+                  <Input id="gh-pat" ref={patRef} defaultValue="" type="password" size="sm" className="input" placeholder="粘贴 PAT" isDisabled={!!busy} autoComplete="off" />
+                  <Button size="sm" variant="flat" isDisabled={!!busy} onPress={async () => {
+                    const token = patRef.current?.value.trim() || '';
+                    if (!token) return setNotice({ bad: true, text: '请先粘贴 PAT。' });
+                    const result = await run('token', { token });
+                    if (result?.ok && patRef.current) patRef.current.value = '';
+                  }}>保存 PAT</Button>
+                </div>
+                <span className="gh-hint">仅写入本机会话目录；保存成功后才会清空输入。</span>
+              </div>
+              <div className="gh-actions">
+                <Button size="sm" color="primary" isDisabled={!!busy || !gh.repo} onPress={() => run('githubSync')}>{busy === 'githubSync' ? '同步中…' : '立即同步'}</Button>
+                <Button size="sm" variant="flat" isDisabled={!!busy || !gh.hasToken} onPress={() => run('tokenOff')}>清除 PAT</Button>
+                <Button size="sm" variant="danger-soft" isDisabled={!!busy || !gh.repo} onPress={async () => {
+                  const result = await run('githubOff');
+                  if (result?.ok) { setSlug(''); setEnabled(false); setAutoMerge(false); }
+                }}>解绑</Button>
+              </div>
+              {notice && <div className={'gh-notice' + (notice.bad ? ' bad' : '')} role={notice.bad ? 'alert' : 'status'}>{notice.text}</div>}
+            </Modal.Body>
+            <Modal.Footer className="gh-dialog-foot">
+              <Modal.CloseTrigger isDisabled={!!busy}>关闭</Modal.CloseTrigger>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal.Root>
   );
 }
 

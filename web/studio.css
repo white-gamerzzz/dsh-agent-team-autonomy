@@ -249,6 +249,21 @@ html[data-theme=dark] .toast{background:#e8eaf1;color:#0e1015}
 .app.solo-repos .rail,.app.solo-repos .top{display:none}
 .app.solo-repos .grid{grid-template-columns:minmax(0,1fr)}
 .app.solo-monitor .col.left{display:none}
+/* 监控面板通栏：左栏已不渲染，两列网格会把右栏挤进窄首列 → 单列块布局 */
+.app.solo-monitor .grid{display:flex;flex-direction:column;overflow:auto}
+.app.solo-monitor .col.right{overflow:visible;display:flex;flex-direction:column;flex:1;min-height:0}
+.app.solo-monitor .col.right>*{flex:none}
+.app.solo-monitor .monbottom{flex:1 1 auto;height:auto;min-height:340px}
+/* 只有最底部「issue 列表 + 报告」左右排布：左 35% 右 65%，面板窄也保持分栏 */
+/* 栏定高、两列各自内部滚动（约 6 条 issue 后出现滚动条），不再无限撑长页面 */
+.monbottom{display:grid;grid-template-columns:35% minmax(0,1fr);gap:12px;align-items:stretch;height:340px}
+.monbottom>*{min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* 统计卡：五张状态卡可点击筛选，信息卡（仓库/数据源）不响应 */
+.mcard.clickable{cursor:pointer;user-select:none}
+.mcard.clickable:hover{border-color:var(--accent)}
+.mcard.clickable:active{transform:translate(2px,2px)}
+.mcard.active{border-color:var(--accent);box-shadow:2px 2px 0 var(--accent)}
+.mcard.active b{color:var(--accent)}
 /* 仓库列表面板（ReposView） */
 .wsview{padding:14px;display:flex;flex-direction:column;gap:10px;overflow:auto}
 .wsadd{display:flex;gap:8px}
@@ -346,3 +361,56 @@ html[data-theme=dark] .toast{background:#e8eaf1;color:#0e1015}
   .gh-inline{flex-wrap:wrap}
   .gh-inline .input,.gh-inline input{flex-basis:100%}
 }
+/* ===== 监控面板 v2：生长树 + 像素时间轴（只作用 ?view=monitor） ===== */
+.app.solo-monitor{
+  --px:'Fusion Pixel 12px Proportional SC',monospace;
+  background-image:conic-gradient(rgba(255,255,255,.024) 25%,transparent 0 50%,rgba(255,255,255,.024) 0 75%,transparent 0);
+  background-size:4px 4px;
+}
+.app.solo-monitor .secttl{font-family:var(--px);font-size:14px;letter-spacing:1px;text-shadow:2px 2px 0 #000}
+.app.solo-monitor .monrepo .tname{font-family:var(--px);font-size:15px;text-shadow:2px 2px 0 #000;font-weight:400}
+.app.solo-monitor .mcard{border:2px solid var(--line);border-radius:0;box-shadow:3px 3px 0 #000}
+.app.solo-monitor .mcard b{font-family:var(--px);font-size:22px}
+.app.solo-monitor .mcard span{font-family:var(--px);font-size:11px;color:var(--muted)}
+.app.solo-monitor .issrow{border:2px solid var(--line);border-radius:0;box-shadow:2px 2px 0 #000}
+.app.solo-monitor .issrow.sel{border-color:var(--accent)}
+.app.solo-monitor .iav{font-family:var(--px)}
+.app.solo-monitor .ist,.app.solo-monitor .ireg{font-family:var(--px);font-size:11px}
+.app.solo-monitor button{font-family:var(--px);font-size:12px;border:2px solid var(--line)!important;border-radius:0!important;
+  box-shadow:3px 3px 0 #000;background:var(--card-2);color:var(--text)}
+.app.solo-monitor button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000}
+.app.solo-monitor .empty{border:2px dashed var(--line);border-radius:0;font-family:var(--px);font-size:12px;padding:22px;text-align:center}
+.app.solo-monitor .legend{font-family:var(--px);font-size:11px}
+
+/* 生长树：横向滚动容器 + 细线 S 弯 + 高清像素节点 */
+.pxboard{display:flex;flex-direction:column;gap:4px}
+.gtreewrap{overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;border:2px solid var(--line);background:var(--card);box-shadow:3px 3px 0 #000;padding:4px 0}
+.gtreewrap::-webkit-scrollbar{display:none}
+.gtree{display:block}
+.gtree text{font-family:var(--px);font-size:11px}
+/* 主干 Canvas：与 SVG 同层叠放（absolute 相对 inner，随内容滚动） */
+.gtreeinner{position:relative}
+.gtreecv{position:absolute;inset:0;z-index:0;display:block;image-rendering:pixelated;pointer-events:none}
+/* svg 必须定位且 z-index 高于 canvas：否则 absolute 的 canvas 会盖住主干带上的版本节点 */
+.gtree{position:relative;z-index:1}
+.orb{transform-box:fill-box;transform-origin:center}
+.orb.pulse{animation:orb-pulse .35s steps(3)}
+@keyframes orb-pulse{50%{transform:scale(1.3)}}
+.orb.sel{filter:drop-shadow(0 0 4px var(--accent))}
+
+/* 像素时间轴：进度条与滑块一体，版本节点与生长树轮次同源；条=通栏长条，游标=固定小滑块 */
+.pxtl{display:flex;flex-direction:column;gap:6px;margin-top:14px;cursor:pointer;padding:0 2px}
+.pxtl .pxbar{position:relative;height:30px;margin-top:16px;cursor:ew-resize;user-select:none;touch-action:none}
+.pxtl .pxbar::before{content:'';position:absolute;top:6px;left:0;right:0;height:12px;border:2px solid var(--line);background:var(--card);box-shadow:2px 2px 0 #000}
+.pxtl .pxfill{position:absolute;top:8px;left:2px;height:8px;max-width:calc(100% - 4px);pointer-events:none;
+  background:repeating-linear-gradient(45deg,var(--accent) 0 6px,transparent 6px 8px,var(--accent) 8px 12px,transparent 12px 17px);
+  animation:px-march 1s steps(2) infinite}
+@keyframes px-march{from{background-position:0 0}to{background-position:17px 0}}
+.pxtl .pxcursor{position:absolute;top:4px;height:16px;width:12px;min-width:0;background:color-mix(in srgb,var(--accent) 30%,transparent);border:2px solid var(--accent);box-shadow:2px 2px 0 #000;pointer-events:none}
+.pxtl .pxnode{position:absolute;top:0;width:6px;height:30px;background:var(--muted);box-shadow:2px 2px 0 #000;cursor:pointer;color:var(--muted)}
+.pxtl .pxnode.done{background:#34d399;color:#34d399}
+.pxtl .pxnode b{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-family:var(--px);font-size:12px;font-weight:400;text-shadow:2px 2px 0 #000}
+.pxtl .pxread{font-family:var(--px);font-size:12px;color:var(--accent);margin-top:12px;text-shadow:2px 2px 0 #000}
+
+.monempty{border:2px dashed var(--line);padding:26px 18px;color:var(--muted);font-size:13px;line-height:1.8;background:var(--card)}
+.monempty::before{content:'< ';font-family:var(--px);color:var(--accent)}

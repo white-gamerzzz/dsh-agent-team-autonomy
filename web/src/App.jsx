@@ -238,10 +238,10 @@ export default function App({ boot }) {
     try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, '*'); } catch { /* 跨域忽略 */ }
   };
 
-  const act = useCallback(async (op, extra) => {
+  const act = useCallback(async (op, extra, opts) => {
     try {
       const r = await api('/code-studio/api/action', Object.assign({ op }, extra || {}));
-      if (r && r.text) toast(r.text, r.ok === false);
+      if (r && r.text && (!(opts && opts.silent) || r.ok === false)) toast(r.text, r.ok === false);
       await load();
       return r;
     } catch (e) { toast(e.message, true); return { ok: false, error: e.message }; }
@@ -527,7 +527,6 @@ function relativeRepoPath(dir, base) {
 function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo }) {
   const [v, setV] = useState('');
   const [removeGroup, setRemoveGroup] = useState(null);
-  const [removeInput, setRemoveInput] = useState('');
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState('');
   const removeBusyRef = useRef(false);
@@ -537,7 +536,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
       return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     } catch { return {}; }
   });
-  const { groups, currentKey } = useMemo(() => {
+  const groups = useMemo(() => {
     const seen = new Set();
     const groups = workspaces.filter((workspaceDir) => {
       const key = workspacePathKey(workspaceDir);
@@ -545,7 +544,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
       seen.add(key);
       return true;
     }).map((workspaceDir) => ({
-      key: workspacePathKey(workspaceDir), dir: workspaceDir, label: workspaceDir, authorized: true, repos: [],
+      key: workspacePathKey(workspaceDir), dir: workspaceDir, label: workspaceDir, repos: [],
     }));
     const byKey = new Map(groups.map((g) => [g.key, g]));
     const unmatched = [];
@@ -555,14 +554,8 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
     }
     const currentRepo = repos.find((r) => workspacePathKey(r.dir) === workspacePathKey(dir));
     const authorizedCurrent = currentRepo?.workspaceDir && byKey.get(workspacePathKey(currentRepo.workspaceDir));
-    if (authorizedCurrent) {
-      authorizedCurrent.repos.push(...unmatched);
-      return { groups, currentKey: authorizedCurrent.key };
-    }
-    if (!unmatched.length && !currentRepo) return { groups, currentKey: '' };
-    const key = 'current:' + workspacePathKey(dir);
-    groups.push({ key, dir, label: '当前会话', authorized: false, repos: unmatched });
-    return { groups, currentKey: key };
+    if (authorizedCurrent) authorizedCurrent.repos.push(...unmatched);
+    return groups;
   }, [repos, workspaces, dir]);
   const toggle = (key, open) => setExpanded((current) => {
     const next = { ...current, [key]: !open };
@@ -591,11 +584,10 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   const closeRemove = () => {
     if (removeBusyRef.current) return;
     setRemoveGroup(null);
-    setRemoveInput('');
     setRemoveError('');
   };
   const confirmRemove = async () => {
-    if (removeBusyRef.current || !removeGroup || removeInput.trim() !== removeGroup.dir) return;
+    if (removeBusyRef.current || !removeGroup) return;
     removeBusyRef.current = true;
     setRemoveBusy(true);
     setRemoveError('');
@@ -603,7 +595,6 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
       const result = await act('unauthorize', { wsDir: removeGroup.dir });
       if (result?.ok) {
         setRemoveGroup(null);
-        setRemoveInput('');
         setRemoveError('');
       } else setRemoveError(result?.error || result?.text || '移除授权失败，请重试。');
     } finally {
@@ -622,24 +613,23 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
       <div className="wsgroups">
         {groups.map((g) => {
           const selected = g.repos.some((r) => r.dir === selRepo);
-          const open = g.key in expanded ? !!expanded[g.key] : g.key === currentKey || selected;
+          const open = g.key in expanded ? !!expanded[g.key] : selected;
           const groupIssues = g.repos.flatMap((r) => issues.filter((i) => i.__dir === r.dir));
           const running = groupIssues.filter((i) => i.status === 'RUNNING').length;
           return (
             <section className="wsgroup" key={g.key}>
               <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')}
-                   title={g.authorized ? g.dir : '当前 DSH 会话工作目录中的仓库自动显示，不是可移除授权'}
+                   title={g.dir}
                    onClick={() => toggle(g.key, open)}>
                 <span className="caret">{open ? '▾' : '▸'}</span>
-                <span className="wsdir">{g.label}{g.authorized ? '' : (g.dir ? ' · ' + g.dir : '')}</span>
+                <span className="wsdir">{g.label}</span>
                 <span className="wsmeta">{g.repos.length} 仓 · {running} 运行</span>
-                {g.authorized && <span onClick={(e) => e.stopPropagation()}>
+                <span onClick={(e) => e.stopPropagation()}>
                   <Button size="sm" variant="light" onPress={() => {
                     setRemoveGroup(g);
-                    setRemoveInput('');
                     setRemoveError('');
                   }}>移除</Button>
-                </span>}
+                </span>
               </div>
               {open && <div className="wslist2 wsgroup-repos">
                 {g.repos.map((r) => {
@@ -678,18 +668,11 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
                 <span className="ws-remove-label">工作区完整路径</span>
                 <code className="ws-remove-path">{removeGroup.dir}</code>
               </div>
-              <div className="gh-field">
-                <label htmlFor="ws-remove-confirm">输入完整路径以确认</label>
-                <Input id="ws-remove-confirm" autoFocus size="sm" className="input" value={removeInput}
-                  isDisabled={removeBusy} disabled={removeBusy} onChange={(e) => setRemoveInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') confirmRemove(); }} autoComplete="off" />
-                <span className="gh-hint">路径须完全一致（忽略首尾空格），部分路径或大小写不同均不能确认。</span>
-              </div>
               {removeError && <div className="gh-notice bad" role="alert">{removeError}</div>}
               <div className="gh-actions ws-remove-actions">
                 <Button size="sm" variant="flat" isDisabled={removeBusy} onPress={closeRemove}>取消</Button>
                 <Button size="sm" variant="danger-soft" className="ws-remove-confirm"
-                  isDisabled={removeBusy || removeInput.trim() !== removeGroup.dir} onPress={confirmRemove}>
+                  isDisabled={removeBusy} onPress={confirmRemove}>
                   {removeBusy ? '移除中…' : '确认移除授权'}
                 </Button>
               </div>
@@ -716,7 +699,7 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
     setBusy(op);
     setNotice(null);
     try {
-      const result = await act(op, { ...extra, repoDir });
+      const result = await act(op, { ...extra, repoDir }, { silent: true });
       const text = result?.error || result?.text || (result?.ok === false ? '操作失败。' : '操作完成。');
       setNotice({ bad: result?.ok === false, text });
       return result;

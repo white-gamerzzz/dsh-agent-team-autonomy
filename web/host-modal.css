@@ -1,0 +1,145 @@
+/* 所有规则均限定在本地 body 或宿主专用 root；?inline 复用同一产物。 */
+:where(.code-studio-host-modal-root):not(body){pointer-events:none}
+:where(body,.code-studio-host-modal-root) {
+  .gh-gear{font-family:var(--px);font-size:15px;line-height:1;min-width:28px}
+  .gh-modal-backdrop{
+    display:flex;flex-direction:row;align-items:center;justify-content:center;
+    position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;box-sizing:border-box;
+    z-index:var(--z-index-overlay,100000);background:rgba(8,10,16,.46);pointer-events:auto;
+    &[data-entering=true]{animation:code-studio-host-modal-fade-in 150ms var(--ease-out)}
+    &[data-exiting=true]{animation:code-studio-host-modal-fade-out 100ms var(--ease-out)}
+  }
+  .gh-modal-container{
+    display:flex;flex-direction:column;align-items:center;min-width:0;pointer-events:none;
+    position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;box-sizing:border-box;
+    align-items:center;justify-content:center;padding:12px;
+    &[data-entering=true]{animation:code-studio-host-modal-enter-105 250ms var(--ease-out-quad)}
+    &[data-entering=true][data-placement=auto]{animation-name:code-studio-host-modal-enter-105-y}
+    &[data-exiting=true]{animation:code-studio-host-modal-exit 100ms var(--ease-out-quad)}
+  }
+  .gh-dialog{
+    position:relative;display:flex;width:100%;flex-direction:column;outline:none;pointer-events:auto;
+    --px:'Fusion Pixel 12px Proportional SC',monospace;
+    display:flex;flex-direction:column;width:min(440px,calc(100vw - 24px));
+    height:min(620px,calc(100dvh - 24px));
+    max-height:calc(100dvh - 24px);min-width:0;overflow:hidden;
+    color:var(--text);background:var(--card);border:2px solid var(--line);
+    border-radius:0;box-shadow:3px 3px 0 #000;font-family:var(--px);
+    *,::before,::after{box-sizing:border-box;border-color:var(--border,currentColor)}
+    .button{
+      position:relative;isolation:isolate;display:inline-flex;height:2.25rem;width:fit-content;transform-origin:center;align-items:center;justify-content:center;gap:.5rem;padding-inline:.75rem;font-size:var(--text-sm);font-weight:500;white-space:nowrap;outline:none;user-select:none;-webkit-tap-highlight-color:transparent;
+      --button-bg:transparent;--button-bg-hover:var(--button-bg);--button-bg-pressed:var(--button-bg-hover);--button-fg:currentColor;
+      cursor:var(--cursor-interactive);background:var(--button-bg);color:var(--button-fg);
+      transition:transform 250ms var(--ease-smooth),background-color 100ms var(--ease-out),box-shadow 100ms var(--ease-out);
+      &:focus-visible:not([data-focused]),&[data-focus-visible=true]{outline:none;box-shadow:0 0 0 var(--ring-offset-width,0px) var(--background),0 0 0 calc(2px + var(--ring-offset-width,0px)) var(--focus)}
+      &:disabled,&[aria-disabled=true]{opacity:var(--disabled-opacity);cursor:var(--cursor-disabled);pointer-events:none}
+      &:active,&[data-pressed=true]{background:var(--button-bg-pressed)}
+      @media(hover:hover){&:hover,&[data-hovered=true]{background:var(--button-bg-hover)}}
+    }
+    .button--primary{--button-bg:var(--accent);--button-bg-hover:var(--accent-hover);--button-bg-pressed:var(--accent-hover);--button-fg:var(--accent-foreground)}
+    .button--secondary{--button-bg:var(--default);--button-bg-hover:var(--default-hover);--button-bg-pressed:var(--default-hover);--button-fg:var(--accent-soft-foreground)}
+    .button--tertiary{--button-bg:var(--default);--button-bg-hover:var(--default-hover);--button-bg-pressed:var(--default-hover)}
+    .button--ghost{--button-bg-hover:var(--default);--button-bg-pressed:var(--default);--button-fg:var(--default-foreground)}
+    .button--outline{--button-bg-hover:var(--default);--button-bg-pressed:var(--default);--button-fg:var(--default-foreground)}
+    .button--danger{--button-bg:var(--danger);--button-bg-hover:var(--danger-hover);--button-bg-pressed:var(--danger-hover);--button-fg:var(--danger-foreground)}
+    .button--danger-soft{--button-bg:var(--danger-soft);--button-bg-hover:var(--danger-soft-hover);--button-bg-pressed:var(--danger-soft-hover);--button-fg:var(--danger-soft-foreground)}
+    .input{
+      border-style:solid;padding:.5rem .75rem;font-size:1rem;outline:none;
+      border-width:var(--border-width-field);border-color:var(--field-border);background:var(--color-field);color:var(--field-foreground);
+      transition:background-color 150ms var(--ease-smooth),border-color 150ms var(--ease-smooth),box-shadow 150ms var(--ease-out);
+      &::placeholder{color:var(--field-placeholder)}
+      &:focus,&[data-focused=true]{box-shadow:0 0 0 2px var(--focus);outline:none;border-color:var(--field-border-focus);background:var(--field-focus)}
+      &:disabled,&[data-disabled=true],&[aria-disabled=true]{opacity:var(--disabled-opacity);cursor:var(--cursor-disabled);pointer-events:none}
+    }
+    .switch{
+      display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;-webkit-tap-highlight-color:transparent;
+      --switch-control-bg:var(--default);--switch-control-bg-hover:color-mix(in oklab,var(--switch-control-bg),transparent 20%);
+      --switch-control-bg-pressed:var(--switch-control-bg-hover);--switch-control-bg-checked:var(--accent);
+      --switch-control-bg-checked-hover:var(--accent-hover);cursor:var(--cursor-interactive);
+      &[data-disabled=true]{opacity:var(--disabled-opacity);cursor:var(--cursor-disabled);pointer-events:none}
+    }
+    .switch__content{position:relative;display:inline-flex;align-items:center;gap:.75rem;font-size:var(--text-sm);font-weight:500;outline:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:inherit;color:var(--foreground)}
+    .switch__control{
+      position:relative;display:flex;flex-shrink:0;align-items:center;overflow:hidden;border-radius:var(--radius-xl);
+      width:2.5rem;height:1.25rem;background:var(--switch-control-bg);
+      transition:background-color 250ms var(--ease-smooth),box-shadow 150ms var(--ease-out);
+    }
+    .switch__thumb{
+      position:relative;margin-inline-start:.125rem;display:flex;transform-origin:center;border-radius:var(--radius-lg);background:white;box-shadow:var(--shadow-field);
+      --switch-thumb-offset:calc(100% - 1.375rem - var(--spacing));inset-inline-start:0;width:1.375rem;height:1rem;
+      transition:inset-inline-start 300ms var(--ease-out-fluid),background-color 200ms var(--ease-out);
+    }
+    .switch[aria-checked=true] .switch__control,.switch[data-selected=true] .switch__control{background:var(--switch-control-bg-checked)}
+    .switch:hover .switch__control{background:var(--switch-control-bg-hover)}
+    .switch[aria-checked=true]:hover .switch__control,.switch[data-selected=true]:hover .switch__control{background:var(--switch-control-bg-checked-hover)}
+    .switch[aria-checked=true] .switch__thumb,.switch[data-selected=true] .switch__thumb{inset-inline-start:var(--switch-thumb-offset);background:var(--accent-foreground);color:var(--accent)}
+    .switch:focus-visible .switch__control,.switch:has([data-focus-visible=true]) .switch__control{outline:none;box-shadow:0 0 0 var(--ring-offset-width,0px) var(--background),0 0 0 calc(2px + var(--ring-offset-width,0px)) var(--focus)}
+  }
+  .gh-dialog-head{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:0;
+    padding:12px 14px;border-bottom:2px solid var(--line);min-width:0;
+  }
+  .gh-dialog-head h2,.gh-dialog-head [data-slot='heading']{
+    vertical-align:middle;
+    margin:0;min-width:0;font-size:14px;line-height:1.35;color:var(--foreground);
+    font-family:var(--px);font-weight:400;text-shadow:2px 2px 0 #000;overflow-wrap:anywhere;
+  }
+  .gh-dialog-body{
+    display:flex;flex:1;flex-direction:column;gap:14px;min-height:0;min-width:0;overflow:auto;padding:14px;overscroll-behavior:contain;
+    font-size:var(--text-sm);line-height:1.43;color:var(--muted);-webkit-overflow-scrolling:touch;
+  }
+  .gh-dialog .modal__close-trigger{
+    position:absolute;inset-inline-end:1rem;top:1rem;isolation:isolate;display:inline-flex;height:1.5rem;width:1.5rem;flex-shrink:0;align-items:center;justify-content:center;padding:.25rem;user-select:none;-webkit-tap-highlight-color:transparent;
+    cursor:var(--cursor-interactive);background:var(--default);color:var(--muted);
+    &:disabled,&[aria-disabled=true]{opacity:var(--disabled-opacity);cursor:var(--cursor-disabled);pointer-events:none}
+    &:focus-visible:not([data-focused]),&[data-focus-visible=true]{outline:none;box-shadow:0 0 0 var(--ring-offset-width,0px) var(--background),0 0 0 calc(2px + var(--ring-offset-width,0px)) var(--focus)}
+  }
+  .gh-status{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:2px solid var(--line);overflow-wrap:anywhere}
+  .gh-status b{font-size:11px;font-weight:400;color:var(--text)}
+  .gh-status span{font-size:10px;color:var(--muted)}
+  .gh-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+  .gh-field>label{font-size:11px;color:var(--muted)}
+  .gh-inline{display:flex;align-items:center;gap:8px;min-width:0}
+  .gh-inline .input,.gh-inline input{flex:1;min-width:0;border:2px solid var(--line)!important;border-radius:0!important;
+    box-shadow:2px 2px 0 #000;background:var(--card-2)}
+  .gh-hint{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+  .gh-setting{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0;
+    padding:9px 10px;border:2px solid var(--line);box-shadow:2px 2px 0 #000}
+  .gh-setting>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .gh-setting b{font-size:12px;font-weight:400}
+  .gh-setting span{font-size:10px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+  .gh-setting [data-slot='switch']{flex:none}
+  .gh-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+  .gh-dialog button{font-family:var(--px);font-size:11px;border:2px solid var(--line)!important;border-radius:0!important;
+    box-shadow:2px 2px 0 #000;background:var(--card-2);color:var(--text)}
+  .gh-dialog button:active{transform:translate(1px,1px);box-shadow:1px 1px 0 #000}
+  .gh-dialog button:focus-visible,.gh-dialog input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .gh-notice{font-size:11px;line-height:1.45;padding:7px 9px;border:2px solid var(--line);overflow-wrap:anywhere}
+  .gh-notice.bad{border-color:var(--fail);color:var(--fail)}
+  .ws-remove-dialog{height:auto}
+  .ws-remove-warning{margin:0;padding:9px 10px;border:2px solid var(--fail);color:var(--fail);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+  .ws-remove-label{font-size:11px;color:var(--muted)}
+  .ws-remove-path{display:block;padding:8px 10px;border:2px solid var(--line);background:var(--card-2);color:var(--text);font-size:11px;line-height:1.55;overflow-wrap:anywhere;user-select:all}
+  .ws-remove-actions{justify-content:flex-end}
+  .gh-dialog .ws-remove-confirm{background:var(--fail);border-color:var(--fail)!important;color:#fff}
+  .gh-dialog .ws-remove-confirm:disabled{opacity:.45}
+  @media (min-width:640px){.gh-dialog .input{font-size:var(--text-sm)}}
+  @media (min-width:768px){.gh-dialog .button{height:2rem}}
+  @media (max-width:360px){
+    .gh-modal-container{padding:6px}
+    .gh-dialog{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}
+    .gh-dialog-head,.gh-dialog-body{padding-left:10px;padding-right:10px}
+    .gh-inline{flex-wrap:wrap}
+    .gh-inline .input,.gh-inline input{flex-basis:100%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .gh-modal-backdrop,.gh-modal-container{animation:none}
+    .gh-dialog .button,.gh-dialog .switch__control,.gh-dialog .switch__thumb,.gh-dialog .input{transition:none}
+  }
+}
+
+@keyframes code-studio-host-modal-fade-in{from{opacity:0}}
+@keyframes code-studio-host-modal-fade-out{to{opacity:0}}
+@keyframes code-studio-host-modal-exit{from{opacity:1;transform:translate3d(0,0,0) scale(1)}to{opacity:0;transform:translate3d(0,0,0) scale(.95)}}
+@keyframes code-studio-host-modal-enter-105{from{opacity:0;transform:translate3d(0,0,0) scale(1.05)}}
+@keyframes code-studio-host-modal-enter-105-y{from{opacity:0;transform:translate3d(0,.25rem,0) scale(1.05)}}

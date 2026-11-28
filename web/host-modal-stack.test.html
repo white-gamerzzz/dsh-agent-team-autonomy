@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN" style="overflow-y:scroll">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Host modal stack regression</title>
+<style>body{font-family:monospace}iframe{width:280px;height:240px;border:1px solid #888}#result{white-space:pre-wrap}</style></head>
+<body style="overflow-x:auto"><div id="result">RUNNING</div><div id="frames"></div>
+<script type="module">
+const frame = new URLSearchParams(location.search).get('frame');
+const sleep = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
+const assert = (value, message) => { if (!value) throw new Error(message); };
+if (frame) {
+  const [{ default: React, useEffect, useState }, { createRoot }, { Modal }, { HostModalBackdrop }] = await Promise.all([
+    import('react'), import('react-dom/client'), import('@heroui/react/modal'), import('/src/App.jsx'),
+  ]);
+  const h = React.createElement;
+  function Fixture() {
+    const [open, setOpen] = useState(true);
+    useEffect(() => {
+      window.__setModalOpen = setOpen;
+      window.__modalReady = true;
+      return () => { delete window.__modalReady; delete window.__setModalOpen; };
+    }, []);
+    if (!open) return null;
+    return h(Modal.Root, { isOpen: open, onOpenChange: setOpen },
+      h(HostModalBackdrop, { className: 'gh-modal-backdrop', isDismissable: true },
+        h(Modal.Container, { className: 'gh-modal-container' },
+          h(Modal.Dialog, { className: 'gh-dialog', 'data-frame': frame, 'aria-label': frame },
+            h(Modal.Header, { className: 'gh-dialog-head' },
+              h(Modal.Heading, null, frame),
+              h(Modal.CloseTrigger, { 'aria-label': `close ${frame}` }, '×')),
+            h(Modal.Body, { className: 'gh-dialog-body' }, `${frame} body`)))));
+  }
+  createRoot(document.createElement('div')).render(h(Fixture));
+} else {
+  const frames = document.getElementById('frames');
+  for (const name of ['outer', 'inner']) {
+    const iframe = document.createElement('iframe');
+    iframe.id = name;
+    iframe.src = `${location.pathname}?frame=${name}`;
+    frames.appendChild(iframe);
+  }
+  const press = (element) => {
+    const rect = element.getBoundingClientRect();
+    const init = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', button: 0,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+    element.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    element.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+    element.click();
+  };
+  const setOpen = (name, open) => document.getElementById(name).contentWindow.__setModalOpen(open);
+  const dialogs = () => [...document.querySelectorAll('.code-studio-host-modal-root [data-frame]')].map((el) => el.dataset.frame).sort();
+  const waitFor = async (predicate, message) => {
+    for (let i = 0; i < 100; i++) { if (predicate()) return; await sleep(30); }
+    throw new Error(message);
+  };
+  try {
+    await waitFor(() => dialogs().join(',') === 'inner,outer', 'two real Modal dialogs did not open');
+    assert(window.__codeStudioHostModalV1.stack.length === 2, 'host stack must contain both iframe leases');
+    press(document.querySelector('[aria-label="close inner"]'));
+    await waitFor(() => dialogs().join(',') === 'outer', 'top GitHub modal did not close');
+    await sleep();
+    assert(dialogs().join(',') === 'outer', 'closing top modal dismissed non-top removal modal');
+
+    setOpen('outer', false);
+    await waitFor(() => dialogs().length === 0, 'fixtures did not reset');
+    setOpen('outer', true);
+    await waitFor(() => dialogs().join(',') === 'outer', 'outer reopen failed');
+    setOpen('inner', true);
+    await waitFor(() => dialogs().join(',') === 'inner,outer', 'inner reopen failed');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitFor(() => dialogs().join(',') === 'outer', 'Escape did not close only the top modal');
+    assert(dialogs().join(',') === 'outer', 'Escape dismissed non-top modal');
+
+    setOpen('inner', true);
+    await waitFor(() => dialogs().join(',') === 'inner,outer', 'inner second reopen failed');
+    setOpen('outer', false);
+    await waitFor(() => dialogs().join(',') === 'inner', 'programmatic non-top close was blocked');
+    setOpen('inner', false);
+    await waitFor(() => !document.querySelector('.code-studio-host-modal-root'), 'host root was not removed');
+    const inline = document.documentElement.style;
+    assert(inline.overflow === '' && inline.overflowY === 'scroll' && inline.overflowX === '', 'inline overflow-y was not restored exactly');
+    assert(document.body.style.overflow === '' && document.body.style.overflowX === 'auto' && document.body.style.overflowY === '', 'inline overflow-x was not restored exactly');
+    assert(getComputedStyle(document.documentElement).overflowY === 'scroll', 'computed overflow-y was not restored');
+    window.__hostModalTestResult = { pass: true };
+    document.getElementById('result').textContent = 'PASS: real DOM dual-iframe outside click, Escape and programmatic close';
+  } catch (error) {
+    window.__hostModalTestResult = { pass: false, error: error.message };
+    document.getElementById('result').textContent = `FAIL: ${error.stack}`;
+  }
+}
+</script></body></html>

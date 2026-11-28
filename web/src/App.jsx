@@ -9,6 +9,8 @@ import { Modal } from '@heroui/react/modal';
 import { Switch } from '@heroui/react/switch';
 import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
+import { useHostModal } from './hostModal.js';
+import hostModalCss from '../host-modal.css?inline';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
 const DIR = () => (window.__STUDIO__ && window.__STUDIO__.dir) || '';
@@ -494,6 +496,15 @@ const MON_FILTERS = {
   fail: (i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status),
 };
 
+export function HostModalBackdrop(props) {
+  const modal = useHostModal(hostModalCss);
+  if (modal === null) return null;
+  const blocked = modal.root && !modal.isTop;
+  return <Modal.Backdrop {...props} UNSTABLE_portalContainer={modal.root}
+    isDismissable={blocked ? false : props.isDismissable}
+    isKeyboardDismissDisabled={blocked || props.isKeyboardDismissDisabled} />;
+}
+
 /* BH 左侧「仓库列表」面板：授权工作区分组；展开状态只在用户操作时写入，轮询不覆盖。 */
 function workspacePathKey(dir) {
   const raw = String(dir || '').trim();
@@ -654,7 +665,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
       </div>
     </main>
     {removeGroup && <Modal.Root isOpen onOpenChange={(open) => { if (!open) closeRemove(); }}>
-      <Modal.Backdrop className="gh-modal-backdrop" isDismissable={!removeBusy} isKeyboardDismissDisabled={removeBusy}>
+      <HostModalBackdrop className="gh-modal-backdrop" isDismissable={!removeBusy} isKeyboardDismissDisabled={removeBusy}>
         <Modal.Container className="gh-modal-container">
           <Modal.Dialog className="gh-dialog ws-remove-dialog" aria-label="移除工作区授权">
             <Modal.Header className="gh-dialog-head">
@@ -685,7 +696,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
             </Modal.Body>
           </Modal.Dialog>
         </Modal.Container>
-      </Modal.Backdrop>
+      </HostModalBackdrop>
     </Modal.Root>}
     </>
   );
@@ -724,7 +735,7 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
   };
   return (
     <Modal.Root isOpen onOpenChange={(open) => { if (!open && !busyRef.current) onClose(); }}>
-      <Modal.Backdrop className="gh-modal-backdrop" isDismissable={!busy} isKeyboardDismissDisabled={!!busy}>
+      <HostModalBackdrop className="gh-modal-backdrop" isDismissable={!busy} isKeyboardDismissDisabled={!!busy}>
         <Modal.Container className="gh-modal-container">
           <Modal.Dialog className="gh-dialog" aria-label={`${repoName} GitHub 设置`}>
             <Modal.Header className="gh-dialog-head">
@@ -780,7 +791,7 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
             </Modal.Body>
           </Modal.Dialog>
         </Modal.Container>
-      </Modal.Backdrop>
+      </HostModalBackdrop>
     </Modal.Root>
   );
 }

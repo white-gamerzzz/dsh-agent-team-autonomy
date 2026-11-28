@@ -515,6 +515,11 @@ function relativeRepoPath(dir, base) {
 }
 function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo }) {
   const [v, setV] = useState('');
+  const [removeGroup, setRemoveGroup] = useState(null);
+  const [removeInput, setRemoveInput] = useState('');
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const removeBusyRef = useRef(false);
   const [expanded, setExpanded] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('cs.wsExpanded.v1') || '{}');
@@ -572,7 +577,31 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
     if (c('DONE') && c('DONE') === its.length) return 'done';
     return 'idle';
   };
+  const closeRemove = () => {
+    if (removeBusyRef.current) return;
+    setRemoveGroup(null);
+    setRemoveInput('');
+    setRemoveError('');
+  };
+  const confirmRemove = async () => {
+    if (removeBusyRef.current || !removeGroup || removeInput.trim() !== removeGroup.dir) return;
+    removeBusyRef.current = true;
+    setRemoveBusy(true);
+    setRemoveError('');
+    try {
+      const result = await act('unauthorize', { wsDir: removeGroup.dir });
+      if (result?.ok) {
+        setRemoveGroup(null);
+        setRemoveInput('');
+        setRemoveError('');
+      } else setRemoveError(result?.error || result?.text || '移除授权失败，请重试。');
+    } finally {
+      removeBusyRef.current = false;
+      setRemoveBusy(false);
+    }
+  };
   return (
+    <>
     <main className="wsview">
       <div className="secttl">仓库 <Chip size="sm" variant="flat" className="pill sm">{repos.length}</Chip></div>
       <div className="wsadd">
@@ -587,12 +616,19 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
           const running = groupIssues.filter((i) => i.status === 'RUNNING').length;
           return (
             <section className="wsgroup" key={g.key}>
-              <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')} title={g.dir}
+              <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')}
+                   title={g.authorized ? g.dir : '当前 DSH 会话工作目录中的仓库自动显示，不是可移除授权'}
                    onClick={() => toggle(g.key, open)}>
                 <span className="caret">{open ? '▾' : '▸'}</span>
                 <span className="wsdir">{g.label}{g.authorized ? '' : (g.dir ? ' · ' + g.dir : '')}</span>
                 <span className="wsmeta">{g.repos.length} 仓 · {running} 运行</span>
-                {g.authorized && <Button size="sm" variant="light" onPress={(e) => { e.stopPropagation(); act('unauthorize', { wsDir: g.dir }); }}>移除</Button>}
+                {g.authorized && <span onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm" variant="light" onPress={() => {
+                    setRemoveGroup(g);
+                    setRemoveInput('');
+                    setRemoveError('');
+                  }}>移除</Button>
+                </span>}
               </div>
               {open && <div className="wslist2 wsgroup-repos">
                 {g.repos.map((r) => {
@@ -617,6 +653,41 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
         {!repos.length && <div className="empty">还没有仓库。粘贴一个工作区绝对路径授权，或让 bot 调 code_studio authorize。</div>}
       </div>
     </main>
+    {removeGroup && <Modal.Root isOpen onOpenChange={(open) => { if (!open) closeRemove(); }}>
+      <Modal.Backdrop className="gh-modal-backdrop" isDismissable={!removeBusy} isKeyboardDismissDisabled={removeBusy}>
+        <Modal.Container className="gh-modal-container">
+          <Modal.Dialog className="gh-dialog ws-remove-dialog" aria-label="移除工作区授权">
+            <Modal.Header className="gh-dialog-head">
+              <Modal.Heading>移除工作区授权</Modal.Heading>
+              <Modal.CloseTrigger aria-label="关闭移除授权确认" isDisabled={removeBusy}>×</Modal.CloseTrigger>
+            </Modal.Header>
+            <Modal.Body className="gh-dialog-body">
+              <p className="ws-remove-warning">此操作只取消面板授权，绝不删除磁盘文件。</p>
+              <div className="gh-field">
+                <span className="ws-remove-label">工作区完整路径</span>
+                <code className="ws-remove-path">{removeGroup.dir}</code>
+              </div>
+              <div className="gh-field">
+                <label htmlFor="ws-remove-confirm">输入完整路径以确认</label>
+                <Input id="ws-remove-confirm" autoFocus size="sm" className="input" value={removeInput}
+                  isDisabled={removeBusy} disabled={removeBusy} onChange={(e) => setRemoveInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') confirmRemove(); }} autoComplete="off" />
+                <span className="gh-hint">路径须完全一致（忽略首尾空格），部分路径或大小写不同均不能确认。</span>
+              </div>
+              {removeError && <div className="gh-notice bad" role="alert">{removeError}</div>}
+              <div className="gh-actions ws-remove-actions">
+                <Button size="sm" variant="flat" isDisabled={removeBusy} onPress={closeRemove}>取消</Button>
+                <Button size="sm" variant="danger-soft" className="ws-remove-confirm"
+                  isDisabled={removeBusy || removeInput.trim() !== removeGroup.dir} onPress={confirmRemove}>
+                  {removeBusy ? '移除中…' : '确认移除授权'}
+                </Button>
+              </div>
+            </Modal.Body>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal.Root>}
+    </>
   );
 }
 

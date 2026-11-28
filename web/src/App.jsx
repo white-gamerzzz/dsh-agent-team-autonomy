@@ -297,6 +297,7 @@ export default function App({ boot }) {
   const railOn = (id) => (id === 'rRegion' ? !sideCollapsed : id === 'rSrc' ? srcOpen : false);
 
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
+  const headTitle = repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '代码总编');
 
   return (
     <div className={'app' + (sideCollapsed ? ' side-collapsed' : '') + (SOLO_REPOS ? ' solo-repos' : '') + (SOLO_MONITOR ? ' solo-monitor' : '')}>
@@ -334,7 +335,7 @@ export default function App({ boot }) {
           <div className="ttl">
             <span className="dot" />
             <div className="ttlwrap">
-              <h1>工作室</h1>
+              <h1>{headTitle}</h1>
               <span className="sub2">代码总编 · 按仓库派单</span>
             </div>
             <Chip size="sm" variant="flat" className="pill">{issues.length + ' 个 issue'}</Chip>

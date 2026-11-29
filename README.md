@@ -60,7 +60,7 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 
 ### 工作区维护组
 
-插件不带预设、不注册主 Agent——装上就能用，谁当主 Agent（或 Bot）都一样。打开工作室右侧栏页时，面板会让宿主幂等地建一次 `<ws>/.code-studio/` 骨架（`autoCreate` 关了也无副作用）。操作手册以技能形式随包分发：`skills/code-studio/SKILL.md`（任何会话按任务自动命中，或 `/code-studio` 手动加载）。
+插件不带预设、不注册主 Agent——装上就能用，谁当主 Agent（或 Bot）都一样。打开工作室右侧栏页时，面板会让宿主幂等地建一次 `<ws>/.code-studio/` 骨架（`autoCreate` 关了也无副作用）。操作手册以技能形式随包分发：`skills/agent-team-autonomy/SKILL.md`（任何会话按任务自动命中，或 `/code-studio` 手动加载）。
 
 监听配置：`/code-studio-watch on|off|scan|interval <ms>`，或 `code_studio` 的 `watch` action。台账 `issues.json`/`regions.json` 统一落在**工作区根的 `<ws>/.code-studio/`**（不再散在各仓库 `.codewrite/`）；`watch.json`/`inbox/` 仍在 `<repo>/.codewrite/`。均为运行产物，建议进 `.gitignore`。
 

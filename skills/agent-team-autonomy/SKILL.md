@@ -1,9 +1,9 @@
 ---
-name: code-studio
-description: 多子 Agent 团队与多项目并行开工的协调工具（code-studio 插件操作手册）。凡是要改代码/改仓库、活儿够大值得开副本隔离、要并行多单、或要把改动合并回主目录时使用。单文件小改不要用本流程。
+name: agent-team-autonomy
+description: 多子 Agent 团队与多项目并行开工的协调工具（agent-team-autonomy 插件操作手册）。凡是要改代码/改仓库、活儿够大值得开副本隔离、要并行多单、或要把改动合并回主目录时使用。单文件小改不要用本流程。
 ---
 
-# code-studio：子 Agent 团队协调手册
+# agent-team-autonomy：子 Agent 团队协调手册
 
 插件不派子 Agent——**你派**，来源不限（DSH subagent / subagent_fork / 外部 Bot / CLI 执行器都行）。插件只管四件事：备单（开 git worktree 副本 + 台账）、结算回写、合并闸门、GitHub/收件箱同步。
 

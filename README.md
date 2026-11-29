@@ -239,6 +239,13 @@ onEnd(handler) -> unsubscribe          // 要结算就必须有
 ## 与独立插件的边界
 
 提示词注入（原「破障」）已拆到独立包 @whitegamerzzz/dsh-plugin-pozhang，本仓库不携带、不引用、不降级加载任何相关代码。
+
+## 已知坑（踩过的）
+
+- **宿主加载插件的权威清单是 profile 的 `package.json`，不是 cordis.patch.yml**。改名（`dsh-plugin-code-studio` → `dsh-agent-team-autonomy`）时只改了 junction 与 patch.yml，profile `package.json` 的 `dependencies` 与 `dsh.bundles` 还写着旧名（指向已不存在的旧路径）→ 宿主按清单解析不到，整个插件被静默跳过：工具/命令/侧栏/webServer 全部消失，且 patch.yml 里补回 insert 块也没用。改插件包名必须同步三处：①junction/node_modules 目录名 ②profile `package.json` 的 `dependencies` + `dsh.bundles` ③profile `cordis.patch.yml` 的 insert `name`。
+- `saveGithubTo(dir, …)` 的 `dir` 是「放配置的目录」不是仓库根——对仓库绑定要用 `saveGithub(repoRoot, …)`，落盘 `<repoRoot>/.codewrite/github.json`；误把工作区根传进去会在工作区根散落一个 github.json，带偏面板的仓库列表。
+- 宿主无插件热重载：改 `lib/`（尤其工具注册、cordis patch）必须完全退出 DSH 宿主进程再启动，刷新页面/关窗口不算。
+
 ## 仓库侧状态
 
 跑起来后仓库根会出现 `.codewrite/`：`agents/`（任务账 registry.json + 事件 .jsonl + orphaned/）、`editor/`（旧版总监记忆，新装的走 `.code-studio/`）、`ledger/`（档案交接）、`watch.json`/`inbox/`（监听来源）；而 `issues.json`/`regions.json` 已迁到工作区根的 `.code-studio/`。都是运行产物，建议进 `.gitignore`（本仓库已默认忽略）。

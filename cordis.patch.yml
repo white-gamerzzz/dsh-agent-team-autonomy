@@ -3,4 +3,4 @@
 # 破障（pozhang-settings）已拆到独立包 @whitegamerzzz/dsh-plugin-pozhang，其 patch 由该包自带。
 - insert:
     - id: code-studio
-      name: 'dsh-plugin-code-studio'
+      name: 'dsh-agent-team-autonomy'

@@ -1,4 +1,4 @@
-# dsh-plugin-code-studio · 代码总编工作室
+# dsh-agent-team-autonomy · 代码总编工作室
 
 参考 `dsh-plugin-novel`（小说总编工作室）与 SuperAgent 编排插件做的**代码生产**版本。
 技术总监不写代码，只输出工作流 + 派单给 6 类角色子 Agent；每张单走 `code_task` 账本、
@@ -11,9 +11,9 @@
 ```yaml
 - insert:
     - id: code-studio
-      name: 'dsh-plugin-code-studio'
+      name: 'dsh-agent-team-autonomy'
     - id: code-studio-agent-models
-      name: 'dsh-plugin-code-studio/agent-models'
+      name: 'dsh-agent-team-autonomy/agent-models'
 ```
 
 角色 → 模型指派在设置页的 `code-studio-agent-models` 条目里配（`enabled` + `assignments[{role,provider,model,reasoningEffort}]`）；未指派的角色继承技术总监的模型。

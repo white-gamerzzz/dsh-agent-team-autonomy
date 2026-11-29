@@ -3,6 +3,18 @@ import { createRoot } from 'react-dom/client';
 import '../studio.css';
 import App from './App.jsx';
 
+/* 像素字体必须在运行时加载：插件的页面是 lib/studio-web.js 自己拼的 HTML（只有内联 style + script），
+   web/index.html 里的 CDN link 只对 Vite 开发页有效 —— 少了这一句，面板里的 --px 会静默回落成系统字体。 */
+(() => {
+  const ID = 'cs-pixel-font';
+  if (document.getElementById(ID)) return;
+  const l = document.createElement('link');
+  l.id = ID;
+  l.rel = 'stylesheet';
+  l.href = 'https://cdn.jsdelivr.net/npm/@fontsource/fusion-pixel-12px-proportional-sc@5.3.0/index.css';
+  document.head.appendChild(l);
+})();
+
 const boot = window.__STUDIO__ || {};
 
 /* 令牌继承：iframe 是独立 document，CSS 变量跨不过文档边界 —— 宿主页面上的

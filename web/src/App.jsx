@@ -234,7 +234,8 @@ export default function App({ boot }) {
   const pickRepo = (dir, firstId) => {
     setRepo(dir || '');
     try { localStorage.setItem('cs.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
-    if (firstId) pickSel(firstId);
+    /* 换仓库时清掉旧选中，报告不再串仓（除非调用方指定了该仓的首个 issue） */
+    if (firstId) pickSel(firstId); else pickSel('');
     try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, '*'); } catch { /* 跨域忽略 */ }
   };
 
@@ -287,7 +288,8 @@ export default function App({ boot }) {
   const gh = (repo && snap && snap.githubByRepo && snap.githubByRepo[repo]) || (snap && snap.github) || {};
   const srcName = gh.enabled ? 'GitHub' : (snap && snap.watch && snap.watch.enabled ? '收件箱' : '本地');
 
-  const selIssue = issues.find((i) => String(i.id) === sel);
+  /* 选中只在本仓的 issue 里找：跨仓 id 撞号或切仓残留都不串报告 */
+  const selIssue = (SOLO_MONITOR && repo ? monIssues : issues).find((i) => String(i.id) === sel);
 
   const railClick = (id) => {
     if (id === 'rRegion') { setSideCollapsed((v) => !v); return; }
@@ -338,7 +340,7 @@ export default function App({ boot }) {
               <h1>{headTitle}</h1>
               <span className="sub2">代码总编 · 按仓库派单</span>
             </div>
-            <Chip size="sm" variant="flat" className="pill">{issues.length + ' 个 issue'}</Chip>
+            <Chip size="sm" variant="flat" className="pill">{monIssues.length + ' 个 issue'}</Chip>
           </div>
         </header>
         )}
@@ -383,7 +385,7 @@ export default function App({ boot }) {
                     </div>
                     {open && (
                       <div className="tgroup-kids">
-                        {!g.issues.length && <div className="empty sm">这个仓库还没有 issue</div>}
+                        {!g.issues.length && <div className="empty sm">该仓库暂无 issue —— 备单或派单后出现在这里</div>}
                         {g.issues.map((it) => {
                           const id = String(it.id);
                           return (
@@ -432,7 +434,7 @@ export default function App({ boot }) {
             {SOLO_MONITOR ? (
               <div className="monbottom">
                 <div className="tree">
-                  {!listIssues.length && <div className="empty">{monFilter ? '该状态暂无 issue，再点一次统计卡取消筛选' : '这个仓库还没有 issue'}</div>}
+                  {!listIssues.length && <div className="empty">{monFilter ? '该状态暂无 issue，再点一次统计卡取消筛选' : '该仓库暂无 issue —— 备单或派单后出现在这里'}</div>}
                   {listIssues.map((it) => {
                     const id = String(it.id);
                     return (

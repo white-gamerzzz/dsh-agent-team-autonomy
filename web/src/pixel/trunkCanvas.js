@@ -121,6 +121,8 @@ export function createTrunk(canvas, opts = {}) {
     setup,
     // fromX：生长起点。新增段落传旧宽度（只长新的一段）；首次加载传 W（直接满格，不伪造历史）
     play(fromX = 0) { playStart = performance.now() - fromX / GROW_SPEED; wave = null; },
+    /* 空仓：清空主干（宽度基准归零，下次有 issue 从零长起） */
+    clear() { W = 0; rounds = []; scene = {}; wave = null; playStart = 0; lastWaveEnd = 0; ctx.clearRect(0, 0, canvas.width, canvas.height); },
     stop() { cancelAnimationFrame(raf); raf = 0; mo.disconnect(); },
     start() { if (!raf) { lastNow = performance.now(); raf = requestAnimationFrame(frame); } },
     refreshColors,

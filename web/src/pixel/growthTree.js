@@ -53,6 +53,93 @@ function pop(g, delay = 0) { // 节点：从中心 0→1 弹出
   g.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }],
     { duration: 180, delay, easing: 'steps(3)', fill: 'backwards' });
 }
+
+/* --accent 可能再引用一层 var()，getPropertyValue 拿到的是未解析文本 → 扔进临时元素让浏览器算成 rgb() */
+function cssColor(v) {
+  const p = document.createElement('span');
+  p.style.cssText = `position:absolute;visibility:hidden;color:${v}`;
+  document.body.appendChild(p);
+  const c = getComputedStyle(p).color;
+  p.remove();
+  return c && c !== 'rgba(0, 0, 0, 0)' ? c : '#3b82f6';
+}
+
+/* 单个字 = 一个组件：把字按 12px 设计格画进一块方画布（em 方框 = 12×12 设计格），
+   每格拆成 sub×sub 小块、块间留 gap 比例的缝；画布外圈各留半条缝，
+   这样边缘那一排像素块是完整的、不会被切掉一半。 */
+const blockCache = new Map();
+function charBlock(ch, size, sub, gapRatio) {
+  const fam = getFontFamily();
+  const color = cssColor('var(--accent)');
+  const key = `${ch}|${size}|${sub}|${gapRatio}|${fam}|${color}`;
+  const hit = blockCache.get(key);
+  if (hit) return hit;
+  if (document.fonts && !document.fonts.check('12px ' + fam, ch)) return null;
+
+  const D = 12;                        // 设计格边长（em 方框）
+  const PAD = 8;                       // 光栅化留白：字形可能超出 em 方框，先大画再裁
+  const src = document.createElement('canvas');
+  src.width = src.height = D + PAD * 2;
+  const sg = src.getContext('2d');
+  sg.font = '12px ' + fam;
+  sg.textBaseline = 'top';
+  sg.fillStyle = '#fff';
+  sg.fillText(ch, PAD, PAD);
+  const S = src.width;
+  const data = sg.getImageData(0, 0, S, S).data;
+  /* 找墨迹包围盒：textBaseline='top' 时字形常整体偏下，固定按 0,0 取 12×12 会把顶部笔画切掉 */
+  let minX = S, minY = S, maxX = -1, maxY = -1;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      if (data[(y * S + x) * 4 + 3] < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;           // 空白字形
+  /* 把墨迹包围盒居中放进 12×12 设计格（整像素对齐，保持原字号比例，不做缩放） */
+  const ox = Math.round((minX + maxX + 1) / 2 - D / 2);
+  const oy = Math.round((minY + maxY + 1) / 2 - D / 2);
+
+  const cell = size / D / sub;         // 每个小块的格边长
+  const seam = cell * gapRatio;
+  const side = D * sub * cell + seam;  // 组件边长（含外圈半缝）
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(side * dpr);
+  cv.height = Math.round(side * dpr);
+  const g = cv.getContext('2d');
+  g.scale(dpr, dpr);
+  g.fillStyle = color;
+  for (let y = 0; y < D; y++) {
+    for (let x = 0; x < D; x++) {
+      const sxp = ox + x, syp = oy + y;
+      if (sxp < 0 || syp < 0 || sxp >= S || syp >= S) continue;
+      if (data[(syp * S + sxp) * 4 + 3] < 128) continue;
+      for (let sy = 0; sy < sub; sy++) {
+        for (let sx = 0; sx < sub; sx++) {
+          g.fillRect(
+            (x * sub + sx) * cell + seam / 2,
+            (y * sub + sy) * cell + seam / 2,
+            cell - seam, cell - seam,
+          );
+        }
+      }
+    }
+  }
+  const out = { url: cv.toDataURL('image/png'), side };
+  blockCache.set(key, out);
+  return out;
+}
+
+function getFontFamily() {
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--px').trim();
+  return v || '"Fusion Pixel 12px Proportional SC", monospace';
+}
+
+
 function appear(el, delay = 0) { // 块/文本：delay 期间隐藏，到点直接出现（像素块没有渐变）
   el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1, delay, fill: 'backwards' });
 }
@@ -82,6 +169,48 @@ export function createGrowthTree(svg, opts = {}) {
     (parent || svg).appendChild(n);
     return n;
   }
+
+  /* 空仓占位：字先按 12px 设计格光栅化，再把每个点阵像素拆成 SUB×SUB 小块、块间留 GAP 比例的缝。
+     拆小块是为了让笔画内部的空隙露出来（整块 6px 时字糊成一坨）；不用 SVG 文本是因为
+     文本只能整块放大，没法插缝。字体没加载完会退化成 SVG 文本，字体到了再画一次。 */
+  let emptyCw = 0;
+  let emptyTried = false;
+  function paintEmpty(cw) {
+    emptyCw = cw;
+    svg.textContent = '';
+    svg.setAttribute('viewBox', `0 0 ${cw} 220`);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', '220');
+    const SIZE = 72;                    // 12 的整数倍，≈ 画布高 220 的 33%
+    const SUB = 2, GAP = 0.16, WORD = '暂无进度';
+    const PAD = Math.round(SIZE * 0.14); // 字与字之间的统一留白
+    const cx = Math.round(cw / 2), cy = 110;
+    const blocks = [...WORD].map((ch) => charBlock(ch, SIZE, SUB, GAP));
+    if (blocks.every(Boolean)) {
+      const pitch = SIZE + PAD;                       // 组件等宽、等距
+      let x = cx - Math.round((pitch * blocks.length - PAD) / 2);
+      for (const b of blocks) {
+        const g = el('g', { class: 'pxcell' });
+        el('image', {
+          href: b.url, x, y: cy - Math.round(b.side / 2),
+          width: b.side, height: b.side, preserveAspectRatio: 'none',
+        }, g);
+        x += pitch;
+      }
+      return;
+    }
+    const t = el('text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'pxempty' });
+    t.style.fontSize = SIZE + 'px';
+    t.style.fill = 'var(--accent)';
+    t.textContent = WORD;
+    if (!emptyTried && document.fonts) {
+      emptyTried = true;
+      /* 光栅化前必须真的把字面加载进来（check 返回 false 时 face 还只是 unloaded，canvas 会画成回退字体） */
+      document.fonts.load('12px ' + getFontFamily(), WORD)
+        .then(() => { if (!nodes.length && !vnodes.length) paintEmpty(emptyCw); })
+        .catch(() => {});
+    }
+  }
   function txt(x, y, s, fill) {
     const t = el('text', { x, y, 'text-anchor': 'middle', class: 'tlabel' });
     t.style.fill = fill || 'var(--muted)';
@@ -109,16 +238,21 @@ export function createGrowthTree(svg, opts = {}) {
     svg.setAttribute('viewBox', `0 0 ${W} 220`);
     svg.setAttribute('width', W);
     const animFrom = lastW; // 生长动画位置基准（上一波长到哪里；先取旧值再推进 lastW）
+    if (!rounds.length) {
+      /* 空仓不画主干：清掉 Canvas 与宽度基准，连画布本身一起藏起来，等有 issue 再显示 */
+      if (trunk) { trunk.clear(); lastW = 0; }
+      if (opts.canvas) opts.canvas.style.display = 'none';
+      /* 画布中央赛博像素占位：宽高按容器铺满（否则 SVG 只有 360 宽，字看着偏左） */
+      const cw = Math.max(W, wrap ? wrap.clientWidth : W, 360);
+      paintEmpty(cw);
+      return;
+    }
+    if (opts.canvas) opts.canvas.style.display = '';
     if (trunk) {
       trunk.setup(W, rounds, scene);
       // 首次加载/缩放直接满格（不伪造历史、缩放不播生长）；新增段落从旧宽度接着长
       trunk.play(lastW === 0 || zoomChanged ? W : lastW);
       lastW = W;
-    }
-    if (!rounds.length) {
-      const t = txt(W / 2, T, '还没有 issue，备单后这里会长出分支', '#8b93a1');
-      labels.push({ el: t, text: t.textContent });
-      return;
     }
     for (const r of rounds) {
       const isNewRound = r.index >= prevRoundCount;

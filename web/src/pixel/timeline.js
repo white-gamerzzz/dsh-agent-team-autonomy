@@ -45,6 +45,7 @@ export function createTimeline(el, opts = {}) {
     onScroll(maxScroll * (left / Math.max(1, trackW - CW)));
   }
   bar.addEventListener('pointerdown', (e) => {
+    if (!rounds.length) return; // 没有轮次时不可拖
     if (e.target.closest('.pxnode')) return; // 版本节点的点击走它自己的 click
     e.preventDefault();
     downX = e.clientX;
@@ -69,6 +70,7 @@ export function createTimeline(el, opts = {}) {
   // rs = buildRounds 的产物（与生长树同源）
   function update(rs) {
     rounds = rs;
+    el.classList.toggle('empty', !rs.length); // 无轮次：条与游标整体隐藏，只剩「暂无轮次」
     const totalAll = rs.reduce((s, r) => s + r.total, 0);
     const doneAll = rs.reduce((s, r) => s + r.done, 0);
     fill.style.width = (totalAll ? (doneAll / totalAll) * 100 : 0) + '%';

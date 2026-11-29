@@ -1,6 +1,5 @@
 # dsh bundle patch: inserts this plugin into a profile's layer stack.
 # 只加编排层与 code-* 工具，不改 profile 的既有条目。
-# 破障（pozhang-settings）已拆到独立包 @whitegamerzzz/dsh-plugin-pozhang，其 patch 由该包自带。
 - insert:
     - id: code-studio
       name: 'dsh-agent-team-autonomy'

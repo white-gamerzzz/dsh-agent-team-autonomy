@@ -161,6 +161,20 @@ flowchart TD
 
 **约束**：信件里不放代码、不放 diff、不放方案——那些走 issue 台账。信使永远只看摘要，这是它上下文不膨胀的原因。
 
+**落盘（S6 已实现，`lib/studio-letters.js`）**：`<工作区根>/.code-studio/letters/letters.jsonl`，一行一封，**只追加**。`lettersRoot()` 把路径钉在主工作区：子会话 cwd 是 `.code-studio/worktrees/issue-N`，在副本里投信也会上溯到主仓信箱——副本合并完就清掉，信不能跟着陪葬。回信同样是追加一行（`re` 指回原信），原信的 `state=replied` 由读路径派生（有行 `re===id` 即视为已回），所以**没有读-改-写**：不会吞并发来信，也不会把坏行顺手删掉。
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `Date.now()-6位随机`，单调可排，同毫秒不撞 |
+| `at` | ISO 时间；`readLetters` 倒序按 `at` 再按 `id` |
+| `from` / `to` | 角色或会话 id；`to` 缺省 `director` |
+| `project` | 可选，这封信属于哪个项目 |
+| `body` | 正文，去首尾空行，超 4000 字符按码点截断并留 `…(truncated)` |
+| `state` | `open`（未回）/ `replied`（原信被回）/ `closed`（回信本身） |
+| `re` | 仅回信：原信 id；回信的 `to` 自动对齐原信 `from` |
+
+上面那份 `intent`/`constraints`/`priority` 是信使归纳后的语义字段，今天先由正文承载（`body` 就是用户原话的一段），等语义抽取真需要时再加列——不预先长字段。读坏行只跳过并计 `bad`，不让一封信写坏整个信箱读不出来。对外工具是 `code_letter`（`send` / `inbox` / `reply`），`from`/`by` 由插件按会话身份判，不收调用方填的值。
+
 ### 6.1 终审卡点问题（用户指出：同项目任务连发时，主管终审是串行瓶颈）
 
 主管身兼「拆单」与「终审」两个串行点，同项目 N 个任务连发时每单都要过它两次。解法不是加人，是**让终审从每单必过变成按需触发**：
@@ -304,7 +318,14 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 
 **终态缓存**：`wait(handle)` 对已结束的会话必须**立即**返回，绝不挂起。`dsh` 侧保留最近 50 条终态（超出淘汰，淘汰过的 id 再 `wait` 只回 `unknown`），同一 `childId` 上的多个 `wait()` 在 end 到达时全部结算；`cli` 侧把终态挂在 `start` 返回的 `handle` 上，进程退出后同一个 handle 再 `wait` 直接命中。`lib/executor.js` 的 `emitEnd` 先喂 adapter 再跑 `endHandlers`，所以在回调里紧接着 `wait()` 也拿得到。
 
-**派单前校验**：`checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。本单只做库层，S6 才在派单层接线。
+**派单前校验**：库层是 `checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。
+
+**派单层已接线（S6）**：`dispatchIssue` 在 `executorProblem` 之后、建副本之前先算这一单要什么能力——
+- `required = issue.caps`（数组，拆单时显式声明）+ 只读角色隐含的 `sandbox`；`caps` 走的是真实入口：`normalizeIssue` 白名单收它、`code_op` 的 submit/dispatch 参数表有它、`code_letter` 之外的工具 schema 原样透传，备单/派单还会把它写进台账（追回、改单从台账读，不靠调用方每次都传）；
+- 执行器的能力表来自自带 `caps` 声明，否则按 `adapter`/`kind` 查 `capsFor()`；都答不出（未知适配器）就**不拦**：未知 ≠ 缺能力，不替它编表；
+- 缺项 → `{ ok:false, code:'CAPS_MISSING', missing:[...] }`，**不建副本、不起会话**，台账不动。
+
+reviewer / auditor 必须有 `sandbox`：执行器钉不住只读，「只读」就只剩任务书自律，而能改副本的审校结论一文不值。没有 `caps` 声明的普通单一律按旧行为走。
 
 **与现有代码的关系**：`lib/executor.js` 的对外签名不变（`makeDshExecutor` / `makeCliExecutor` / `pinReadOnly` / `executorProblem` / `normalizeEnd`），内部委派到 `lib/adapters/*`；`start/send/list/isLive/onEnd/stop` 逐条保持旧行为，现有调用点一处不改。审校身份这类协议约束（reviewer 只能由桥铸造）保留在桥里，不泄漏给适配器。后续候选适配器（`acp`、`bot`、`cli-codex` 等）用同一份契约接入，不再改上层。
 
@@ -436,6 +457,8 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 
 **它为什么必须独立**：它同时接触所有项目的上下文，如果让它干技术活，用户闲聊与项目细节就会混进判断，这正是金字塔要消除的污染源。它像前台而不是工程师——前台不该改代码，工程师不该接电话。
 
+**落地方式**：本卡是 `ROLE_CARDS.messenger`（`lib/studio-roles.js`），派单时由 `roleCardText(role)` 渲染成文本，`dispatchIssue` 把它包成 `<角色卡>…</角色卡>` 贴在任务书**最前面**（正文在卡之后）。没有登记卡的角色（worker 等）不贴；reviewer/auditor 的任务书由插件自己铸，同样不贴——否则「谁说的话」又混成一段。doc 与实现同源，改卡必须同步改这里。
+
 ## 7. 失败与升级路径
 
 | 场景 | 处理 |
@@ -458,7 +481,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 | `rules.json` role 过滤注入 | L1/L2 上下文 | 已有 |
 | 无规划者 | L2 | **缺** |
 | 无前置方案审计 | L3 | **缺**（只有事后代码审查） |
-| 无信件模型 | L0 | **缺** |
+| 信件信封 + `code_letter`（send/inbox/reply） | L0 | 已有（S6；信使常驻会话未起） |
 | 记忆/知识 | L6 | 设计稿已出，未实现 |
 | 主管终审 | L1 | 现在等价于 lead 拍板，无显式关卡 |
 
@@ -467,7 +490,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 1. **上下文层**：#21 记忆 / #22 知识（已被本架构依赖，先落地）
 2. **角色层**：`planner` / `auditor` 两个角色卡 + 派单路径（`code_op dispatch role=planner|auditor`）
 3. **关卡层**：方案审计闸（`AUDITING` 状态 + FAIL 打回规划者），接在 dispatch 之前
-4. **信件层**：信使会话 + envelope 投递（最小：一个 `code_mail` 工具 + 队列文件）
+4. **信件层**：信使会话 + envelope 投递（最小：一个 `code_letter` 工具 + 队列文件）——**已落库层**（`lib/studio-letters.js` + `ROLE_CARDS.messenger` + `code_letter`），信使常驻会话待起
 5. **并行验证**：两项目同时跑全链路，验证隔离
 
 ## 10. 待定

@@ -63,6 +63,8 @@ export function createTrunk(canvas, opts = {}) {
     return { x: startX, age: 0, endX, hit: new Set() };
   }
   function frame(now) {
+    // 挂起：空画布或整树被隐藏（display:none）时不再排帧，等下一次 play()/start() 恢复
+    if (!W || !canvas.clientWidth) { raf = 0; return; }
     const dt = Math.min(50, now - lastNow || 16); lastNow = now;
     const v = getView();
     const pad = 80;
@@ -120,7 +122,7 @@ export function createTrunk(canvas, opts = {}) {
   return {
     setup,
     // fromX：生长起点。新增段落传旧宽度（只长新的一段）；首次加载传 W（直接满格，不伪造历史）
-    play(fromX = 0) { playStart = performance.now() - fromX / GROW_SPEED; wave = null; },
+    play(fromX = 0) { playStart = performance.now() - fromX / GROW_SPEED; wave = null; this.start(); },
     /* 空仓：清空主干（宽度基准归零，下次有 issue 从零长起） */
     clear() { W = 0; rounds = []; scene = {}; wave = null; playStart = 0; lastWaveEnd = 0; ctx.clearRect(0, 0, canvas.width, canvas.height); },
     stop() { cancelAnimationFrame(raf); raf = 0; mo.disconnect(); },

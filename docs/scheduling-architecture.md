@@ -272,26 +272,41 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 
 **归一化是桥的核心价值**：不管后端吐的是 stream-json、纯文本、还是 ACP 事件，桥统一产出 `{status, report, verdict?, exitCode, artifacts[], usage}`，台账与信使只认这一份。
 
-**适配器（按可行性排序）**
+**适配器契约（当前实现：`lib/adapters/`）**
 
-| 适配器 | 形态 | 关键点 |
-|---|---|---|
-| `dsh-subagent` | 进程内会话 | 现有 `lib/executor.js` 的 `start/startActivation/markChild` 已是 v0 |
-| `dsh-cli` | 子进程 + 流解析 | 现有 `pickExecutor` 的 CLI 分支；结果解析靠 VERDICT 行约定 |
-| `cli-codex` / `cli-pi` / `cli-claude` | 子进程 | `spawn(bin, args, {cwd: worktree})`，prompt 走 stdin 或临时文件，结果抓 stdout；差异全在参数拼装与流格式 |
-| `acp` | JSON-RPC | 对接支持 Agent Client Protocol 的桌面端（Zed 系、部分 IDE） |
-| `bot` | HTTP/webhook | Bot Harness 的 own 记忆模式（§6.2） |
-
-**每个适配器要声明能力清单**（桥按能力匹配，不按名字猜）：
-
-```json
-{ "tools": ["shell","write","git"], "skills": true, "sandbox": "read-only|workspace-write",
-  "memory": "hosted|own", "persist": true, "interrupt": "graceful|hard" }
+```
+lib/adapters/index.js   ADAPTERS 注册表 + resolveAdapter(name) / capsFor(name) / checkCaps(name, required) / normalizeOutcome(raw)
+lib/adapters/dsh.js     DSH 子会话（start 走 subagents.startActivation，wait 由宿主 subagent/end 事件喂）
+lib/adapters/cli.js     本机子进程（prompt 走 stdin，stdout 当报告，退出码当成败）
 ```
 
-派单前桥检查：任务书声明的必需能力 ⊆ 适配器能力，缺则拒派并给出可替换的适配器清单。这样「同一个主管契约，团队换成 Codex 的人来做代码」是配置问题，不是重写。
+每个适配器导出同一形状：
 
-**与现有代码的关系**：`lib/executor.js` 已是桥的 v0（统一 DSH/CLI、`pinReadOnly` 只读钉、`markChild` 登记身份）。后续不是另起一座桥，而是把它抽成 `adapters/*`：`spawn` 归一（现在 `start`/`startActivation` 两套）、加 `wait/resume/deliver`、补能力清单与匹配检查。审校身份这类协议约束（reviewer 只能由桥铸造）保留在桥里，不泄漏给适配器。
+```js
+export const name = 'dsh';
+export const caps = { tools, skills, sandbox, memory, persist, interrupt };
+export function start(opts)            // -> { childId, handle, ... }
+export function wait(handle, opts)     // -> { status, report, verdict?, exitCode?, artifacts[], usage? }
+export function interrupt(handle, opts)
+export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 追回），cli 没有
+```
+
+能力清单是手写常量，不探测、不推断：
+
+| 适配器 | tools | skills | sandbox | memory | persist | interrupt |
+|---|---|---|---|---|---|---|
+| `dsh` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `cli` | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ |
+
+`cli` 的工具/技能/记忆由被拉起的那个 Agent 自己说了算，桥不冒充；没有宿主级沙箱，也没有持久会话——四项如实写 false。`cli` 的活进程表是**模块级单例**：`childId` 按 issue 唯一，跨实例共用同一 `childId` 由调用方保证（执行器实例自己把 `handle` 传回 adapter，不靠全局表）。
+
+**归一化产出**：`normalizeOutcome(raw)` 把两路产出压成 `{ status: 'ok'|'fail'|'unknown', report, verdict?, exitCode?, artifacts?, usage? }`。只有**明确收敛**才算 ok：`stopReason` 属于 `completed`/`exit`/`done` 且报告非空。被中断/中止/超时/被杀即使留了半截 stdout 也是 fail（报告照留，方便人看）。其余——没有 `stopReason`、只有 `exitCode`、`stopReason` 不认识——一律 `unknown`：判不了 ≠ 通过。
+
+**终态缓存**：`wait(handle)` 对已结束的会话必须**立即**返回，绝不挂起。`dsh` 侧保留最近 50 条终态（超出淘汰，淘汰过的 id 再 `wait` 只回 `unknown`），同一 `childId` 上的多个 `wait()` 在 end 到达时全部结算；`cli` 侧把终态挂在 `start` 返回的 `handle` 上，进程退出后同一个 handle 再 `wait` 直接命中。`lib/executor.js` 的 `emitEnd` 先喂 adapter 再跑 `endHandlers`，所以在回调里紧接着 `wait()` 也拿得到。
+
+**派单前校验**：`checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。本单只做库层，S6 才在派单层接线。
+
+**与现有代码的关系**：`lib/executor.js` 的对外签名不变（`makeDshExecutor` / `makeCliExecutor` / `pinReadOnly` / `executorProblem` / `normalizeEnd`），内部委派到 `lib/adapters/*`；`start/send/list/isLive/onEnd/stop` 逐条保持旧行为，现有调用点一处不改。审校身份这类协议约束（reviewer 只能由桥铸造）保留在桥里，不泄漏给适配器。后续候选适配器（`acp`、`bot`、`cli-codex` 等）用同一份契约接入，不再改上层。
 
 **一条边界**：桥只做进程与会话的搬运，**不做任何判断**——不满意就换个适配器，但「谁 PASS、谁合并」的决策永远在台账与角色契约里。桥可替换 = 主管可替换 = 团队可替换。
 

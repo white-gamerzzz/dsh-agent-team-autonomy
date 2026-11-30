@@ -243,6 +243,7 @@ PR 目的地独立于 issue 来源：
 - [x] `lib/studio-constraints.js` + `code_constraints` 工具：三层判据合并（内置 10 条 / `docs/constraints.md` / `rules.json` 派生），`collectDiff`/`checkDiff`/`formatReport` 纯函数，git 与文件失败一律降级 WARN。判据层已可调用（审校会话直接用）；合并闸自动接线在 S4b。
 - [x] 记忆四层迁到 `.code-studio`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
 - [x] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
+- [x] `lib/executor.js` 对外签名不变，内部委派到 `lib/adapters/*`（`dsh` / `cli` 两个适配器、手写 caps 清单、`normalizeOutcome` / `checkCaps`）；派单层接线留到 S6。
 - [x] `ensureWatcher` 只在绑了 GitHub 时自动轮询。
 - [x] `studio-pr.js` 按 `prRepo/prHeadOwner` 拼 `gh pr create`（显式 `prRepo`/`prHeadOwner` 参数，未做 CLI `--pr`/`--head` 旗标——已被参数覆盖替代）。
 - [x] 全量自检（node --check + demo + 探针）+ commit。

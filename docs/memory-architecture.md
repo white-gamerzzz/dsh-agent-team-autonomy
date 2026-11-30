@@ -1,0 +1,157 @@
+# 记忆与知识架构（设计稿，未实现）
+
+> 状态：设计记录。用户在设计过程中逐步修正，本文件是当前共识，实现前可继续改。
+> 取代：`lib/studio-memory.js` 现有 `appendSessionMemory` / `appendAgentMemory` / `appendWorkspaceMemory` 三函数与 `memory.md` 落盘方式。
+
+## 1. 为什么要拆
+
+现在 `.code-studio/sessions/<sid>/memory.md` 存的是**结算报告截断成一行**，同时 `agents/*.md` 存同一份。结果是：
+
+- 8 条记录全是「#9 完成…」「#11 审校…」的流水，读不出经验；
+- 同一条报告存两份；
+- 唯一跨会话共享层 `memory/workspace.md` 从未被写入（`appendWorkspaceMemory` 只在 demo 里被调用）；
+- 派单**不注入**历史，只有冷恢复走 `memoryFor`。
+
+根因是把两件不同的事塞进一个容器。所以拆成 **记忆（memory）** 与 **知识（knowledge）**。
+
+## 2. 概念定义（用户口径）
+
+- **记忆 = 最近做了什么**。时间线、事实、会过期、给人看。
+- **知识 = 总结的经验**。条目化、可复用、跨会话、给 Agent 用。
+
+判据：如果一句话回答「我上次做到哪」→ 记忆；回答「做这类事该注意什么」→ 知识。
+
+## 3. 两者对照
+
+| | 记忆 memory | 知识 knowledge |
+|---|---|---|
+| 回答 | 最近做了什么 | 学到什么可复用 |
+| 内容 | 事件流：谁、哪单、改了啥、结果、时间 | 提炼结论 + tags + 来源 |
+| 作用域 | workspace / session 两层 | workspace 共享层 + rules 硬规则 |
+| 写入 | 结算自动，无人工判断 | 从报告 `[经验]` 行提炼 / lead 口述 |
+| 检索 | 不检索，按时间读尾部 | 按 folders/tags 相关性挑 top-N |
+| 过期 | 时间衰减，超期归档，只留尾部 | 未命中 90 天降级，重复合并 hits+1 |
+| 规模 | 会一直长，但只读尾 | 有界（数十~数百条） |
+| 注入 | 「你上次做到 #18，刚落 REVIEW」 | 「这仓库踩过：合并冲突先 abort」 |
+| 消费者 | 人（lead、面板、复盘） | Agent（派单时注入） |
+
+## 4. 消费者（决定要不要存）
+
+| 角色 | 用不用记忆 | 用不用知识 | 说明 |
+|---|---|---|---|
+| lead / 用户 | **用**（主要） | 不直接读 | 开工前判断「还接得上吗」：最近做到哪、有无半成品、上单为什么 FAILED |
+| 实现者（子会话） | **半个** | 用（主要） | 只在「同 repo 同区域有人做过」时有价值；大部分单子独立，注入多即噪音 |
+| reviewer | **不用** | 不用 | 「实现者声称做了什么」台账 `issues.json.report` 已有，二手转述不给 |
+
+**结论：砍掉 agent 层。** 子会话一次性的，结算即死，没有下一个读者。现有 `agents/*.md` 删除。
+
+职责因此干净：**memory 给人看，knowledge 给 Agent 用。**
+
+## 5. 落盘结构
+
+```
+.code-studio/
+  memory/
+    rules.json                     硬规则（现状，不动）
+    knowledge.json                 知识条目（新增）
+    events/
+      workspace.jsonl              记忆：跨会话事件流
+      sessions/<sid>.jsonl         记忆：单会话事件流
+    archive/
+      workspace-<yyyy-mm>.jsonl    过期归档
+  issues.json                      台账：报告全文留这里（已存在，不重复存）
+```
+
+`memory.md` 与 `agents/` 一并消失。
+
+### 5.1 memory 事件（JSONL 一行一条）
+
+```json
+{"ts":"2026-11-30T07:51:00.000Z","issue":"16","actor":"impl-16","role":"worker",
+ "status":"REVIEW","files":["lib/studio-workspace.js","lib/web-server.js"],
+ "summary":"目录穿越×4、记忆隔离、argv 化，已 commit 2b9f928"}
+```
+
+- `summary` ≤120 字，**只放一句事实**，报告全文不在这里。
+- `files` 从结算的 `changedFiles` 拿（已有）。
+- 追加写，不读改写。
+
+### 5.2 knowledge 条目
+
+```json
+{"id":"k-a1b2","text":"合并冲突时副本里先 git merge --abort 再 rebased=true 重试",
+ "tags":["merge","conflict"],"scope":{"kind":"all"},
+ "source":"issue-15","hits":3,"lastHit":"2026-11-30T07:00:00.000Z",
+ "createdAt":"2026-11-29T10:00:00.000Z"}
+```
+
+- `text` 一句话，**规则**不是叙述（「X 会发生，所以做 Y」）。
+- `scope` 与 `rules.json` 同构，可复用 `normalizeScope`。
+- `hits` / `lastHit` 是淘汰依据，不是装饰。
+
+## 6. 写入链路
+
+**一次结算，两件事：**
+
+1. 无条件追加一条 memory 事件（memory 层）。
+2. 扫实现者报告里的 `- [经验] …` 行 → 与现有 knowledge 相似度比对：
+   - 命中（相似度 > 阈值）→ `hits+1`、`lastHit` 更新，不新增；
+   - 未命中 → 新增条目，`source` 记 issue 号。
+
+**其它入口：**
+
+- lead：`code_studio action:"memory"` / 未来的 `knowledge add`，口述入库。
+- 子会话：`code_memory` 从只读升级为可 `add`（标来源）。
+
+报告里没有 `[经验]` 行 → 只写 memory，不动 knowledge。**不自动从报告里猜经验**（猜出来的都是噪音）。
+
+## 7. 读取链路
+
+**派单（`lib/studio-dispatch.js` 的 promptPrefix）分两段注入：**
+
+```
+## 最近活动（事实）
+- #18 lib 中危批已合并 REVIEW
+- #17 文档对齐已 DONE
+-（workspace 尾部 3 条）
+
+## 相关经验（经验，未必适用）
+- 合并冲突先 abort 再重试
+- 副本 reset 会抹掉未提交改动，落 REVIEW 前先 commit
+-（按 issue folders/tags 匹配 top-5）
+```
+
+标头不同，Agent 能分清哪个是事实、哪个是经验。
+
+**lead 侧：**
+
+- `code_state` / 面板读 memory 尾部，回答「最近做了什么」；
+- `code_memory` 保留只读清单能力，加 `search`（检索 knowledge，复用 `lib/kb.js` 的 embedder，词法回退已有）。
+
+## 8. 生命周期
+
+- memory：保留最近 200 条 / 90 天（whichever 先到），超出挪 `archive/`；注入只取尾部 3 条。
+- knowledge：`hits+1` 靠注入后被引用（实现者报告写 `[记忆#k-a1b2]`，可选）；90 天未命中降级 `archived:true`，不再注入但保留可查；重复条目合并时 `source` 拼接保追溯。
+- 不做自动删除。降级而非丢弃。
+
+## 9. 迁移
+
+1. 现有 `.code-studio/sessions/<sid>/memory.md` 8 条 → 转 `events/workspace.jsonl`（保留历史）。
+2. 人工从中提炼 3~5 条进 `knowledge.json` 做初始值。
+3. 删 `agents/*.md`。
+4. `memory/workspace.md`（若存在）内容并入 knowledge 后删。
+
+## 10. 实现拆分
+
+| 单 | 范围 | 文件 |
+|---|---|---|
+| **#21 记忆层** | events JSONL 两作用域写入 + 尾部读取 + 过期归档 + 迁移脚本 + 删 memory.md/agents | `lib/studio-memory.js`、`lib/index.js:288-304`、`lib/tools.js:866` |
+| **#22 知识层** | knowledge.json + `[经验]` 提炼去重 + 命中计数 + 相关性注入 + `code_memory` add/search | 新建 `lib/studio-knowledge-store.js`、`lib/studio-dispatch.js:515` 附近、`lib/tools.js` |
+
+#22 依赖 #21 的事件结构但代码不重叠，可并行；#22 先定 schema 供 #21 引用。
+
+## 11. 待定
+
+- 相似度阈值用词法（Jaccard）还是向量（ollama）——两者都有，先词法、向量可选，避免 embedder 挂起拖慢结算。
+- `[经验]` 行的格式要不要强制进派单任务书（现有任务书模板在 `lib/studio-dispatch.js` 的 `buildReviewPrompt`/实现者 prompt 生成处）。
+- 面板是否要展示 memory 时间线（生长树已在展示台账，可能重复）。

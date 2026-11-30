@@ -211,5 +211,12 @@ messenger/
 - ~~面板是否展示 memory 时间线~~ → **不展示**：当前在做 Bot Harness 面板，DSH 自身面板都还没做，此事挂起不做。
 
 **仍待定**
-- 冷层要不要 `archive/index.jsonl` 轻索引（`{month,issue,sid,ts}`）：量小时靠月份文件名 grep 就够，等冷层超过几千条再加。
-- 知识条目的 tags 从哪来：从 issue 的 folders 派生（自动、粗）还是让实现者在 `[经验]` 行后手写（准、多打字）。倾向先自动派生 + 允许覆盖。
+- 无。冷层索引与 tags 来源已定（见上），设计稿视为定稿；落地细节随实现调整，改动回写本文件。
+
+**知识 tags 的来源（已定）**：默认从 issue 的 `folders` 派生（零负担）；实现者/审校者可在 `[经验]` 行末尾手写 `#tag` 覆盖或追加。例：
+
+```
+- [经验] 解冲突用 -X theirs 会反向覆盖，先 --abort 再 rebased 重试 #git #merge
+```
+
+派生规则：`folders` 的末段路径名（`lib`、`web/src/pixel` → `pixel`）+ 手写 `#tag` 合并去重，上限 5 个。手写优先（覆盖同名派生 tag 的权重）。

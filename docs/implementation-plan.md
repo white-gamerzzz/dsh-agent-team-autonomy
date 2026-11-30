@@ -1,0 +1,140 @@
+# 实施阶段计划（记忆/知识 → 角色 → 关卡 → 桥 → 信件）
+
+> 配套 `docs/memory-architecture.md`（记忆知识定义）与 `docs/scheduling-architecture.md`（金字塔调度）。
+> 原则：每个阶段独立可交付、可回滚，上阶段验收物是下阶段的输入。粒度按「能独立审校的一单」切，不按文件数切。
+
+## 总览
+
+| 阶段 | 主题 | 依赖 | 产出 | 回滚点 |
+|---|---|---|---|---|
+| S1 | 记忆层地基（#21） | — | events 写入 + 热冷下沉 + query 穿透 | 删 events/ 即回旧行为 |
+| S2 | 知识层（#22） | S1（同套落盘约定） | knowledge.json + 三处采集 + 派单注入 | 停注入即回旧行为 |
+| S3 | 角色层锚点 + 主管常驻会话 | S1 | `memory/roles/director/*` + 轮换注入 | 删 roles/ 退回会话内记忆 |
+| S4 | planner/auditor 角色 + 审计闸 | S2（知识注入）/ S3 | `AUDITING` 状态 + 三层判据 + 直派通道 | 状态机加回直连 |
+| S5 | 执行器桥 adapters 化 | S4（派单路径要能换执行器） | 五动作 + 能力清单 + 适配器 | 退回 `lib/executor.js` 单实现 |
+| S6 | 信件层 + 信使锚点 | S4/S5 | `code_mail` + `messenger/state.json` | 信使不启用，lead 直接对话 |
+| S7 | 双项目并行 + 心跳 | 全部 | 定时心跳 + 隔离验证 | 关定时器 |
+
+**S1/S2 可并行**（不同文件），S3 起串行。
+
+---
+
+## S1 记忆层地基（#21）
+
+**做什么**
+1. `lib/studio-memory-events.js`：`appendEvent(root, {scope:'workspace'|'session', sid, ev})`，一行一 JSON，`summary` 硬截 120 字符；写用 `appendFileSync`（单行 ≤ PIPE_BUF 免锁）。
+2. 结算钩子（现 `lib/index.js:288-304`）改：**只**追加事件 + 调 S2 的经验采集；移除 `appendSessionMemory`/`appendAgentMemory` 的 md 写法，删 `agents/` 与 `memory.md`（迁移脚本先把旧 8 条转事件）。
+3. 热冷下沉：`rollEvents(root)` —— 进新月份把旧月份段挪 `archive/workspace-<yyyy-mm>.jsonl`；会话结束整份下沉；热层 > 200 条兜底下沉。
+4. `code_memory` 工具扩展 `action: 'query'`，扫热 + 冷按时间倒序合并。
+
+**验收**
+- 跑一次 `code_op` 结算 → `events/workspace.jsonl` 增一行，格式含 `{ts,role,issue,text,summary}`。
+- 把一条事件时间改到上月再跑 `rollEvents` → 出现在 `archive/workspace-<上月>.jsonl`，热层不再有。
+- `code_memory query{text:'merge'}` 能同时命中热层与冷层各一条。
+- 旧 `memory.md` 8 条经迁移后，事件数 = 8（逐条对号）。
+
+**回滚**：删除 `memory/events/`、恢复旧 `index.js` 结算钩子（git revert 单 commit 即可，无数据丢失——旧 md 未删或已归档副本）。
+
+## S2 知识层（#22）
+
+**做什么**
+1. `lib/studio-knowledge.js` 重写为 `memory/knowledge.json` 的唯一读写口：`add/merge/bump/archive/list`，写走「唯一 tmp + rename」，解析失败 `copyFileSync(.bad-<ts>)` 再降级。
+2. 采集：扫三方报告（实现者/审校者/主管复盘）的 `- [经验] …` 行 → 同 issue+同 tags 范围内去重（Jaccard，阈值 0.8）→ 命中 `hits+1`，未命中新增；`source` 数组保来源。
+3. tags：`folders` 末段派生 + 手写 `#tag` 覆盖，上限 5。
+4. 注入：派单 promptPrefix 两段（「最近活动（事实）」尾部 3 条 +「相关经验（未必适用）」top-5），后者按 role×folders 过滤。
+
+**验收**
+- 手写一个含两行 `[经验]` 的报告模拟结算 → knowledge.json 增 2 条，tags 含派生值。
+- 再写一条同义经验 → `hits` 变 1，条目不增。
+- 派一单（role=worker, folders=['lib']）→ prompt 里两段分标题出现，经验段无 `web/` 专属条目。
+- 坏 JSON：手动截断 knowledge.json → 出现 `.bad-<ts>` 备份且工具不抛错。
+
+**回滚**：知识注入是 append 到 prompt，删注入代码即回旧 prompt（不影响台账）。
+
+## S3 角色层锚点 + 主管常驻会话
+
+**做什么**
+1. `memory/roles/director/{state.md, decisions.md}` 读写（`lib/studio-roles.js` 加 `readRoleState/writeRoleState`）。
+2. 心跳写 state.md（§6.3 schedule 在 S7 接，这里先做手工触发 `code_role_heartbeat`）。
+3. 轮换：会话超阈值（`usage > 0.7 * contextWindow` 或固定轮数）时，主管收尾写 state.md → 新会话首条注入 `{state.md, 台账 ≤30 行摘要, 未决清单}`。
+4. 迁移：现有 `.code-studio/sessions/*` 的结算流水保留为历史，不再追加。
+
+**验收**
+- 手工触发心跳 → state.md 更新，含 delta/state/risk/next 四行。
+- 模拟轮换（新开会话）→ 首条上下文中出现 state.md 全文 + 台账摘要，且不含旧会话的对话流水。
+- 删除 state.md 后新会话仍能起（降级为只注入台账）——**不得因缺文件阻塞派单**。
+
+**回滚**：删 `memory/roles/`，主管退回「会话内记忆 + 台账」模式。
+
+## S4 planner/auditor 角色 + 审计闸
+
+**做什么**
+1. 两个角色卡（`lib/studio-roles.js` 的 ROLES 加 `planner`/`auditor`），auditor 只读、产出 `VERDICT + 命中判据 id + 证据`。
+2. 状态机加 `PLANNING`/`AUDITING`/`APPROVING`（台账 `status` 白名单同步）。
+3. 三层判据：内置 10 条硬编码 + `<repo>/docs/constraints.md` 解析（表格）+ `rules.json` 派生；`constraints.template.md` 随插件提供。
+4. 路径判定：`path: direct|standard|full` 写进 issue，direct 跳 L2/L3；审计可升不可降。
+5. 自动放行：PASS + 风险 ≤MED → 直接 READY，不通知主管；HIGH/例外进 `APPROVING`。
+
+**验收**
+- direct 单：派单后无 planner 会话，直接进 RUNNING。
+- standard 单：planner 出方案 → auditor PASS → 直接 READY（台账里看不到 APPROVING）。
+- 制造一条越界写（方案声明 `lib/`，diff 改 `web/`）→ auditor 报 `outside-write-scope` FAIL，回 PLANNING。
+- 在 `constraints.md` 加一条硬约束 → 审计命中该 id。
+
+**回滚**：状态机与派单路径都在 `studio-dispatch.js`/`ops.js` 内，git revert 该 commit 回到「lead 直接派单」。
+
+## S5 执行器桥 adapters 化
+
+**做什么**
+1. `lib/executor.js` 抽 `adapters/{dsh-subagent,dsh-cli,cli-codex,cli-claude,bot}.mjs`，每个导出 `{name, caps, spawn, wait, interrupt, resume?, deliver?}`。
+2. `caps`：`{tools:[], skills:[], sandbox:'read-only'|'write', memory:'own'|'hosted', persist:bool, interrupt:bool}`。
+3. 派单前校验「任务书必需能力 ⊆ 适配器能力」，缺则拒派并给可替换清单。
+4. `pinReadOnly`/审校身份铸造留在桥里，不泄漏给适配器。
+
+**验收**
+- 现有 DSH 子会话路径经新桥跑通一单（回归：#11 的 reviewer 只读沙箱仍生效，写文件被内核拒）。
+- 声明 `caps.skills:['apk-reverse']` 的单派给无 skills 的适配器 → 拒派并列出可用适配器。
+- 桥的单测：`caps ⊇ need` 三种组合。
+
+**回滚**：保留旧 `executor.js` 导出不动，新桥旁路开关 `BRIDGE=0` 回退。
+
+## S6 信件层 + 信使锚点
+
+**做什么**
+1. `code_mail` 工具：`send/recv/ack`，落 `<workspace>/.code-studio/messenger/{state.json,inbox/,outbox/}`；信件 envelope 按 §5 双 schema（只放摘要）。
+2. 信使角色卡（§6.8）落成 `lib/studio-roles.js` 的 `messenger` 卡；工具最小集只给 `code_mail`。
+3. 主管回执 → 信使汇总 → 用户；risk 非空机械提示。
+4. `memory.mode: own|hosted`（§6.2）开关读取，hosted 下禁角色自建文件。
+
+**验收**
+- 用户一句话 → 信件进 inbox → 主管处理后回执 → 信使汇总一句话（全程无 lead 介入）。
+- 信使会话给它的工具清单里没有 shell/code_op/写文件（越权测试：让它写文件应失败）。
+- 主管不可用时信件排队，信使回「已排队」。
+
+**回滚**：不启用 messenger 会话，lead 仍直接对话（`code_mail` 保留不影响）。
+
+## S7 双项目并行 + 心跳定时器
+
+**做什么**
+1. 心跳定时器（2h 可配）+ 事件强制（合并/FAIL/升级）。
+2. 两项目同时跑全链，验证：台账互不串、知识按 repo 过滤、心跳各自独立。
+3. 面板侧只加「项目状态卡」（不做记忆时间线，用户已定）。
+
+**验收**
+- 两个项目各派一单并发运行，A 的 knowledge 不出现在 B 的 prompt。
+- 心跳到点产出 ≤10 行报告，risk 非空时信使提示。
+- 空闲期（无状态迁移）不出报告，只更新心跳时间戳。
+
+**回滚**：关定时器。
+
+---
+
+## 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 结算时经验采集抛错阻断落账 | 采集全包 try/catch，失败只记日志（对齐 #17 「不挡落账」原则） |
+| 热冷下沉写坏文件 | 下沉用「写新文件 → fsync → 删旧行」两步，优于就地重写 |
+| 知识污染跨项目 | 注入按 repo 过滤，跨项目命中降权排序；条目强制带 `repos` |
+| 审计误报卡住流程 | WARN 级不阻断；FAIL 可被主管一次性豁免（台账记 `waived:[id]`） |
+| 桥的能力清单与实际不符 | 不做能力推断，清单手写 + 单测覆盖；不符时拒派而非静默降级 |

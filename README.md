@@ -29,6 +29,7 @@
 | `code_studio` | 工作室规格化操作入口：17 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
 | `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套 |
 | `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
+| `code_role_heartbeat` | 主管锚点心跳：写 `roles/<role>/state.md`（delta/state/risk/next），可选追加 `decisions.md`；换会话后自动注入 |
 
 ## 工作室：监听 → 派单 → 报告（多仓库）
 

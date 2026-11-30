@@ -239,6 +239,7 @@ PR 目的地独立于 issue 来源：
 - [x] `lib/studio-repo.js`：发现仓库（本体/子目录）、`git remote -v` 收集所有 slug、按 slug 匹配、缺失 clone、解析 issue 归属、算 PR 目的地。
 - [x] `lib/studio-rules.js`：读写 `memory/rules.json`、`addRule/listRules/removeRule` 纯函数、`rulesForRole(rules, role)` 过滤、归一化+去重+超限归档。
 - [x] `code_studio` 工具加 `action:"rule"`（op=add/list/remove，带 scope/tags）。
+- [x] `code_role_heartbeat` 工具：写 `.code-studio/memory/roles/<role>/state.md`（delta/state/risk/next）并可选追加 `decisions.md`；`lib/preset.js` 在 system prompt 里注入主管锚点 + 台账摘要（`lib/studio-roles.js`）。
 - [x] 记忆四层迁到 `.code-studio`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
 - [x] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
 - [x] `ensureWatcher` 只在绑了 GitHub 时自动轮询。

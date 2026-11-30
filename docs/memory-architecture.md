@@ -71,6 +71,13 @@
 
 ### 5.0 实现落点
 
+`roles/director/` **已实现**（`lib/studio-roles.js`，issue #23）：
+
+- `state.md`：主管心跳时整份覆盖（≤200 行，只留最后 200 行）；换会话后由 `lib/preset.js` 的 `code-studio: director anchor` 段自动注入。
+- `decisions.md`：拆单/取舍判据追加一行（换行压成空格）；超 500 行轮转到 `decisions.md.1`。
+- 读取时机：每次构建 system prompt 时读 `state.md` + 台账摘要（`code_role_heartbeat` 写，`roleStateSectionText` 读）；文件缺失/读失败返回 `''`，不阻塞派单。
+- 台账摘要：状态计数 + 未决单（REVIEW / FAILED / RUNNING 优先，最多 30 行）。
+
 | 能力 | 函数 | 文件 |
 |---|---|---|
 | 追加事件（workspace / session，summary 硬截 120 字符） | `appendEvent(root, {scope, sid, ev})` | `lib/studio-memory-events.js` |
@@ -82,6 +89,10 @@
 | 结算钩子（只追加事件，失败不挡落账） | — | `lib/index.js`（结算段） |
 | 工具入口 `action=recent` / `action=query` | — | `lib/tools.js` 的 `code_memory` |
 | 旧 md 流水迁移 | `scripts/migrate-memory.mjs` | `scripts/` |
+| 角色锚点路径 / 读 / 原子写 / 决策追加 | `roleDir` / `readRoleState` / `writeRoleState` / `appendDecision` | `lib/studio-roles.js` |
+| 台账摘要 + 注入文本 | `ledgerDigest` / `roleStateSectionText` | `lib/studio-roles.js` |
+| 主管心跳工具 | `code_role_heartbeat` | `lib/tools.js` |
+| 主管锚点注入 | `installPreset` 的 `code-studio: director anchor` 段 | `lib/preset.js` |
 
 
 ### 5.1 memory 事件（JSONL 一行一条）

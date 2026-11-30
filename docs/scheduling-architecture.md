@@ -41,13 +41,16 @@ flowchart TD
     M -->|判定项目| P2[L1 项目主管 B]
     M -->|判定项目| P3[L1 项目主管 C]
 
-    P1 --> PL[L2 规划者<br/>出方案]
-    PL --> AU[L3 安全审计<br/>审方案]
+    P1 -->|判定路径| PATH{direct / standard / full}
+    PATH -->|direct 小改动| IM
+    PATH -->|standard / full| PL
+    PL --> AU[L3 安全审计<br/>审方案 + 核对判据]
     AU -->|FAIL 打回| PL
-    AU -->|PASS| DG{L1 主管终审}
+    AU -->|PASS + 风险≤MED| IM
+    AU -->|PASS 但 HIGH/例外| DG{L1 主管终审<br/>仅例外}
     DG -->|否 / 改需求| PL
     DG -->|驳回| M
-    DG -->|批准| IM[L4 实现者<br/>可多单并行]
+    DG -->|批准| IM
 
     IM --> RV[L5 审查 + 测试]
     RV -->|FAIL 回原实现者| IM

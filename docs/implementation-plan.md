@@ -2,6 +2,7 @@
 
 > 配套 `docs/memory-architecture.md`（记忆知识定义）与 `docs/scheduling-architecture.md`（金字塔调度）。
 > 原则：每个阶段独立可交付、可回滚，上阶段验收物是下阶段的输入。粒度按「能独立审校的一单」切，不按文件数切。
+> 消费者前提（勿再漂移）：**主管（=lead=Agent）是记忆的主要读写者**；面板/用户只看主管编译后的状态；实现者/审校者只消费知识注入；信使只读自己的 state。
 
 ## 总览
 
@@ -25,12 +26,14 @@
 1. `lib/studio-memory-events.js`：`appendEvent(root, {scope:'workspace'|'session', sid, ev})`，一行一 JSON，`summary` 硬截 120 字符；写用 `appendFileSync`（单行 ≤ PIPE_BUF 免锁）。
 2. 结算钩子（现 `lib/index.js:288-304`）改：**只**追加事件 + 调 S2 的经验采集；移除 `appendSessionMemory`/`appendAgentMemory` 的 md 写法，删 `agents/` 与 `memory.md`（迁移脚本先把旧 8 条转事件）。
 3. 热冷下沉：`rollEvents(root)` —— 进新月份把旧月份段挪 `archive/workspace-<yyyy-mm>.jsonl`；会话结束整份下沉；热层 > 200 条兜底下沉。
-4. `code_memory` 工具扩展 `action: 'query'`，扫热 + 冷按时间倒序合并。
+4. `code_memory` 工具扩展 `action: 'query'`，扫热 + 冷按时间倒序合并。**同一 API 供三方用**：主管开工读尾部（`since` 缺省=最近 3 条）、面板查、复盘翻旧账。
+5. 主管轮换/新会话的注入钩子：`readRecentEvents(root, 3)` → 首条上下文「最近活动」。
 
 **验收**
 - 跑一次 `code_op` 结算 → `events/workspace.jsonl` 增一行，格式含 `{ts,role,issue,text,summary}`。
 - 把一条事件时间改到上月再跑 `rollEvents` → 出现在 `archive/workspace-<上月>.jsonl`，热层不再有。
 - `code_memory query{text:'merge'}` 能同时命中热层与冷层各一条。
+- **主管视角**：新开会话时首条注入含「最近活动」3 行摘要，且不含原始报告全文（≤120 字符/条）。
 - 旧 `memory.md` 8 条经迁移后，事件数 = 8（逐条对号）。
 
 **回滚**：删除 `memory/events/`、恢复旧 `index.js` 结算钩子（git revert 单 commit 即可，无数据丢失——旧 md 未删或已归档副本）。
@@ -48,6 +51,7 @@
 - 再写一条同义经验 → `hits` 变 1，条目不增。
 - 派一单（role=worker, folders=['lib']）→ prompt 里两段分标题出现，经验段无 `web/` 专属条目。
 - 坏 JSON：手动截断 knowledge.json → 出现 `.bad-<ts>` 备份且工具不抛错。
+- **主管视角**：`code_memory action:'knowledge'` 能按 role/folders 列出条目，主管结单时据此判断是否已有同类经验（避免重复提炼）。
 
 **回滚**：知识注入是 append 到 prompt，删注入代码即回旧 prompt（不影响台账）。
 

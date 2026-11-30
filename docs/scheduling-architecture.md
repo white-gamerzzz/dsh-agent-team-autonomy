@@ -251,6 +251,45 @@ flowchart TD
 
 这样 L1 与 L0 一样是「角色可替换」的：今天用子会话顶上，明天换个专职 bot，台账与信件协议不变。
 
+### 6.5 执行器桥（真正的落点：谁在哪不重要，桥要通）
+
+主管和它的团队跑在哪个运行时——DSH、Codex、Pi、Claude Code、桌面端 App——**不应该是架构问题**。架构只要求一件事：有一个**执行器桥**，把「派单 / 等待 / 打断 / 恢复 / 收结果」这五个动作对接到任意后端。L1-L6 的角色契约（§3）、信件协议（§5）、判据（§6.1）都不变，变的只是桥的适配器。
+
+**桥的接口（五动作 + 一份能力清单）**
+
+```
+spawn(role, brief, opts)  → handle   起一个该角色的执行体（进程/会话/ACP 连接）
+wait(handle, timeout)     → result   等到终态或超时
+interrupt(handle)         → void     中止（不是 kill 就跑，先礼后兵）
+resume(handle)            → handle   追回原会话继续（连续派单、审查失败回原实现者）
+deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 退出码归一化）
+```
+
+**归一化是桥的核心价值**：不管后端吐的是 stream-json、纯文本、还是 ACP 事件，桥统一产出 `{status, report, verdict?, exitCode, artifacts[], usage}`，台账与信使只认这一份。
+
+**适配器（按可行性排序）**
+
+| 适配器 | 形态 | 关键点 |
+|---|---|---|
+| `dsh-subagent` | 进程内会话 | 现有 `lib/executor.js` 的 `start/startActivation/markChild` 已是 v0 |
+| `dsh-cli` | 子进程 + 流解析 | 现有 `pickExecutor` 的 CLI 分支；结果解析靠 VERDICT 行约定 |
+| `cli-codex` / `cli-pi` / `cli-claude` | 子进程 | `spawn(bin, args, {cwd: worktree})`，prompt 走 stdin 或临时文件，结果抓 stdout；差异全在参数拼装与流格式 |
+| `acp` | JSON-RPC | 对接支持 Agent Client Protocol 的桌面端（Zed 系、部分 IDE） |
+| `bot` | HTTP/webhook | Bot Harness 的 own 记忆模式（§6.2） |
+
+**每个适配器要声明能力清单**（桥按能力匹配，不按名字猜）：
+
+```json
+{ "tools": ["shell","write","git"], "skills": true, "sandbox": "read-only|workspace-write",
+  "memory": "hosted|own", "persist": true, "interrupt": "graceful|hard" }
+```
+
+派单前桥检查：任务书声明的必需能力 ⊆ 适配器能力，缺则拒派并给出可替换的适配器清单。这样「同一个主管契约，团队换成 Codex 的人来做代码」是配置问题，不是重写。
+
+**与现有代码的关系**：`lib/executor.js` 已是桥的 v0（统一 DSH/CLI、`pinReadOnly` 只读钉、`markChild` 登记身份）。后续不是另起一座桥，而是把它抽成 `adapters/*`：`spawn` 归一（现在 `start`/`startActivation` 两套）、加 `wait/resume/deliver`、补能力清单与匹配检查。审校身份这类协议约束（reviewer 只能由桥铸造）保留在桥里，不泄漏给适配器。
+
+**一条边界**：桥只做进程与会话的搬运，**不做任何判断**——不满意就换个适配器，但「谁 PASS、谁合并」的决策永远在台账与角色契约里。桥可替换 = 主管可替换 = 团队可替换。
+
 ## 7. 失败与升级路径
 
 | 场景 | 处理 |

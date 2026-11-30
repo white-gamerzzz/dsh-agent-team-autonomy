@@ -89,7 +89,7 @@
 
 | | 位置 | 作用域 |
 |---|---|---|
-| **台账** issues.json / regions.json | `<仓库>/.codewrite/` | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
+| **台账** issues.json / regions.json | `<仓库>/.code-studio/`（旧 `.codewrite/` 只读兼容） | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
 | **记忆** memory.md / agents/ / regions/ | `.code-studio/sessions/<sid>/` | **按会话隔离**（A 的经验不自动灌进 B） |
 | **工作区记忆** workspace.md | `.code-studio/memory/` | 跨会话共享（唯一共享的一层） |
 

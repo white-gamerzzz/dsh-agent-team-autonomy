@@ -90,6 +90,19 @@
 
 **分支保护**（建议协作项目开）：CI 必须绿 + ≥1 人 approve + 无冲突。
 
+**本地 `code_merge` 的合并前置条件**（顺序即闸门顺序，任一不过不落地、改动留在副本）：
+
+| 闸 | 拒绝码 | 怎么过 |
+|---|---|---|
+| 审校结论 PASS | `REVIEW_REQUIRED` | `code_op dispatch id=N role=reviewer`（或 `skipReview=true` 留痕） |
+| 审计没写 FAIL | `AUDIT_FAILED` | 审计票可选；但 auditor 写了 FAIL 就是人工否决，按意见改或让 auditor 重审（`skipAudit` 绕不过） |
+| 判据引擎不判 FAIL | `CONSTRAINT_FAILED` | 修掉越界/删未声明/密钥等命中项。判据规则只从**合并目标**读，副本里改 `docs/constraints.md` 不会给自己降级（只会多一条 `constraint-rules-modified` 告警） |
+| 判据引擎判得动 | `CONSTRAINT_UNVERIFIED` | 副本里 `git diff` 跑不动、或基分支（main/master）解析不出（判不了≠通过）：人工确认后 `skipAudit=true` 留痕 |
+| 主工作树干净 | `USER_DRIFT` | 先提交或确认主目录改动 |
+| 无冲突 | `MERGE_CONFLICT` | 去副本解冲突，`rebased=true` 重试 |
+
+审计是**可选的人工复核票**，判据闸是**合并闸自己跑的硬闸**（在可写会话里跑，git 一定跑得动）。两者不同源、不能互相顶替：审计票免了，判据照样跑。
+
 ## 9. Agent 代劳合并：两层
 
 - **硬规则合并 = GitHub auto-merge**（原生，零代码）：`gh pr merge --auto --squash` 点上即可

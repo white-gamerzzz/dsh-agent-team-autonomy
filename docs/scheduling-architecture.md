@@ -84,8 +84,8 @@ flowchart TD
 | `INBOX` | 信使 | → `ASSIGNED` |
 | `ASSIGNED` | 项目主管 | → `PLANNING` |
 | `PLANNING` | 规划者 | → `AUDITING` |
-| `AUDITING` | 安全审计 | PASS → `APPROVING`；FAIL → `PLANNING` |
-| `APPROVING` | 主管 | 批准 → `READY`；驳回 → `INBOX`/`CLOSED` |
+| `AUDITING` | 安全审计 | PASS → LOW/MED 跳过 `APPROVING` 直达 `READY`，HIGH → `APPROVING`；FAIL → `PLANNING` |
+| `APPROVING` | 主管（仅 HIGH/例外） | 批准 → `READY`；驳回 → `INBOX`/`CLOSED` |
 | `READY`→`RUNNING` | 实现者 | → `REVIEW` |
 | `REVIEW` | 审查者 | PASS → `MERGEABLE`；FAIL → `RUNNING`（同实现者） |
 | `MERGEABLE` | 主管/合并闸 | → `DONE`（冲突 → `RUNNING`） |

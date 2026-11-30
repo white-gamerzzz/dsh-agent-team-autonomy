@@ -24,14 +24,16 @@ let archivedDupes = 0;
 
 function migrateFile(file, { sid } = {}) {
   let text;
-  try { text = readFileSync(file, 'utf8'); } catch { return; }
-  let ts;
-  try { ts = statSync(file).mtime.toISOString(); } catch { ts = new Date().toISOString(); }
+  // 去 BOM：Windows 上 Notepad/PowerShell 写的 md 常带 U+FEFF，否则首行 `- ` 永远匹配不上。
+  try { text = readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch { return; }
+  let base;
+  try { base = statSync(file).mtime.getTime(); } catch { base = Date.now(); }
+  const rows = text.split(/\r?\n/).map((line) => (line.startsWith('- ') ? line.slice(2).trim() : '')).filter(Boolean);
   let count = 0;
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith('- ')) continue;
-    const body = line.slice(2).trim();
-    if (!body) continue;
+  // 同一文件的历史行按文件顺序每行错开 1 秒（mtime 只精确到文件级）：否则整个文件压成同一时刻，
+  // since/until 对历史时间线无效、尾部排序也看不出先后。真实时刻无法还原，这里只保证单调。
+  rows.forEach((body, i) => {
+    const ts = new Date(base - (rows.length - 1 - i) * 1000).toISOString();
     const issue = /^#(\d+)/.exec(body)?.[1];
     const ev = {
       ts,
@@ -43,7 +45,7 @@ function migrateFile(file, { sid } = {}) {
     appendEvent(root, { ev });
     if (sid) appendEvent(root, { scope: 'session', sid, ev });
     count += 1;
-  }
+  });
   if (count) {
     renamed(file);
     migrated += count;

@@ -60,7 +60,7 @@
       workspace.jsonl              记忆：跨会话事件流
       sessions/<sid>.jsonl         记忆：单会话事件流
     roles/<role>/                  角色层锚点（会话可换、记忆不丢），当前只有 director
-      state.md                     阶段/未决/风险，心跳自动更新
+      state.md                     阶段/未决/风险，主管调 code_role_heartbeat 时整份重写（定时触发在 S7 接）
       decisions.md                 拆单判据历史（同类任务不再重想）
     archive/
       workspace-<yyyy-mm>.jsonl    过期归档

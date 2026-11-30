@@ -4,9 +4,9 @@
 
 ### Added
 - S6：信件层 + 信使角色卡 + 派单前能力校验。
-  - `lib/studio-letters.js`：工作区级信箱 `<root>/.code-studio/letters/letters.jsonl`（一行一封，append-only；改原信 `state` 时才整文件原子重写）。`sendLetter` / `readLetters`（倒序，可按 `to`/`since` 滤，坏行跳过计 `bad`）/ `replyLetter`（追加 `re:原id` 的回信并把原信置 `replied`，找不到原信回 `LETTER_NOT_FOUND`）。正文去首尾空行、超 4000 字符按码点截断；IO 失败返回 `{ok:false,code,reason}` 不抛。
+  - `lib/studio-letters.js`：工作区级信箱 `<root>/.code-studio/letters/letters.jsonl`，一行一封，**只追加**。`sendLetter` / `readLetters`（倒序，可按 `to`/`since` 滤，坏行跳过计 `bad`）/ `replyLetter`（追加 `re:原id` 的回信；原信 `state=replied` 由读路径派生，不再读-改-写整文件，因此不吞并发来信、不删坏行；找不到原信回 `LETTER_NOT_FOUND`）。`lettersRoot()` 把信箱钉在主工作区：子会话在 `.code-studio/worktrees/issue-N` 里投信也落到主仓信箱，副本清掉信还在。正文去首尾空行、超 4000 字符按码点截断；IO 失败返回 `{ok:false,code,reason}` 不抛。
   - `lib/studio-roles.js`：新增 `ROLE_CARDS.messenger`（职责四条、禁则五条、上下文/工具最小集，明确没有 shell / 写文件 / 派单权）。`heartbeat` 的角色本就是参数，信使也写得进自己的 `state.md`。
-  - `lib/studio-dispatch.js`：`dispatchIssue` 在 `executorProblem` 之后、建副本之前做能力校验 —— `required = issue.caps` + 只读角色隐含的 `sandbox`；执行器能力表来自自带 `caps` 声明或 `capsFor(adapter|kind)`；缺项回 `{ok:false, code:'CAPS_MISSING', missing}`，**不建副本、不起会话**。未知适配器不拦（未知 ≠ 缺能力）。导出 `executorCaps` / `requiredCapsFor`。没有 `caps` 声明的普通单行为不变。
+  - `lib/studio-dispatch.js`：`dispatchIssue` 在 `executorProblem` 之后、建副本之前做能力校验 —— `required = issue.caps` + 只读角色隐含的 `sandbox`；执行器能力表来自自带 `caps` 声明或 `capsFor(adapter|kind)`；缺项回 `{ok:false, code:'CAPS_MISSING', missing}`，**不建副本、不起会话**。未知适配器不拦（未知 ≠ 缺能力）。`caps` 从真实入口进来：`normalizeIssue` 白名单收、`code_op` 的 submit/dispatch 参数表有、备单/派单落台账。登记了角色卡的角色（如 `messenger`）派单时卡片前置到任务书顶部，reviewer/auditor 不前置（其任务书由插件铸）。导出 `executorCaps` / `requiredCapsFor`。
   - `code_letter` 工具（`send` / `inbox` / `reply`）：`from`/`by` 由插件按会话身份判，不收调用方填写；工具级能力，不占 `code_op` 的 op 表。
   - 文档：§6.5 改写为「派单层已接线」，§6 补信件落盘字段表，§8 现状表与 §9 实施顺序同步。
 - S5：执行器桥适配器化。新增 `lib/adapters/`（`index.js` 注册表 + `dsh.js` + `cli.js`），每个适配器导出 `{ name, caps, start, wait, interrupt, resume? }`；`lib/executor.js` 对外签名不变，内部委派到适配器。新增 `resolveAdapter` / `capsFor` / `checkCaps`（缺能力返回 `CAPS_MISSING`）与 `normalizeOutcome`（`{status, report, verdict?, exitCode?, artifacts?, usage?}`，只有零碎证据时给 `unknown`）。派单层接线留到 S6。

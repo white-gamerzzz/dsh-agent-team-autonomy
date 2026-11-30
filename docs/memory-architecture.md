@@ -77,6 +77,8 @@
 | 读热层尾部（默认 3 条，最新在前） | `readRecentEvents(root, n, {scope, sid})` | `lib/studio-memory-events.js` |
 | 穿透热冷两层查询 | `queryEvents(root, {since, until, issue, text, limit})` | `lib/studio-memory-events.js` |
 | 热→冷下沉（月份 / 会话结束 / 超 200 条兜底） | `rollEvents(root, now)` | `lib/studio-memory-events.js` |
+| 单会话整份下沉（`removeSession` 时调用） | `sinkSession(root, sid)` | `lib/studio-memory-events.js` |
+| 结算钩子写入 + 注入侧读取 | `lib/index.js`（结单时 `appendEvent`×2 + `rollEvents`）、`lib/studio-memory.js` `sessionMemorySectionText`（读 `readRecentEvents`） | `lib/index.js` / `lib/studio-memory.js` |
 | 结算钩子（只追加事件，失败不挡落账） | — | `lib/index.js`（结算段） |
 | 工具入口 `action=recent` / `action=query` | — | `lib/tools.js` 的 `code_memory` |
 | 旧 md 流水迁移 | `scripts/migrate-memory.mjs` | `scripts/` |

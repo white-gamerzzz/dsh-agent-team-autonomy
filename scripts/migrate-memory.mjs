@@ -2,12 +2,14 @@
 /**
  * migrate-memory.mjs —— 把旧 md 记忆流水迁成 JSONL 事件（#21 / docs §9）。
  *
- * 迁移源：
+ * 迁移源（**只迁这两处**）：
  *   <root>/.code-studio/sessions/<sid>/memory.md
- *   <root>/.code-studio/sessions/<sid>/agents/<child>.md
  *   <root>/.code-studio/memory/workspace.md（若存在）
+ * 不迁 `sessions/<sid>/agents/<child>.md`：旧结算把同一段 block 同时写进 memory.md 与 agents/<child>.md，
+ * 两处都迁会让每条历史变成两条。agents/*.md 只改名 `.migrated` 归档，不计数。
+ *
  * 只看以 `- ` 开头的行；每行转一条事件（ts 取文件 mtime，issue 从 `- #16 …` 抽）。
- * 迁完把旧文件改名 `.migrated`，不删。重复跑不会重复迁。
+ * 迁完把旧文件改名 `.migrated`，不删。重复跑不会重复迁（源已改名）。
  *
  * 用法：node scripts/migrate-memory.mjs [root]
  */
@@ -18,8 +20,9 @@ import { appendEvent } from '../lib/studio-memory-events.js';
 const root = process.argv[2] ? join(process.argv[2]) : process.cwd();
 const sessionRoot = join(root, '.code-studio', 'sessions');
 let migrated = 0;
+let archivedDupes = 0;
 
-function migrateFile(file, { sid, actor } = {}) {
+function migrateFile(file, { sid } = {}) {
   let text;
   try { text = readFileSync(file, 'utf8'); } catch { return; }
   let ts;
@@ -33,8 +36,7 @@ function migrateFile(file, { sid, actor } = {}) {
     const ev = {
       ts,
       ...(issue ? { issue } : {}),
-      role: actor ? 'agent' : 'worker',
-      ...(actor ? { actor } : {}),
+      role: 'worker',
       text: body,
       summary: body,
     };
@@ -53,7 +55,7 @@ function renamed(file) {
   try { renameSync(file, `${file}.migrated`); } catch { /* 改名失败下次再来 */ }
 }
 
-/** `<sid>/memory.md` + `<sid>/agents/*.md`，外加 memory/workspace.md。 */
+/** `<sid>/memory.md` + `memory/workspace.md`；`agents/*.md` 只改名不迁。 */
 function walk() {
   const targets = [];
   try {
@@ -65,7 +67,9 @@ function walk() {
       const agents = join(dir, 'agents');
       if (existsSync(agents)) {
         for (const name of readdirSync(agents)) {
-          if (name.endsWith('.md')) targets.push({ file: join(agents, name), sid: sid.name, actor: name.replace(/\.md$/, '') });
+          if (!name.endsWith('.md')) continue;
+          renamed(join(agents, name));
+          archivedDupes += 1;
         }
       }
     }
@@ -75,5 +79,6 @@ function walk() {
   return targets;
 }
 
-for (const t of walk()) migrateFile(t.file, { sid: t.sid, actor: t.actor });
+for (const t of walk()) migrateFile(t.file, { sid: t.sid });
+if (archivedDupes) console.log(`归档重复副本 ${archivedDupes} 个 agents/*.md（不迁，避免与 memory.md 双计）`);
 console.log(`迁移 ${migrated} 条`);

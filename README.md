@@ -1,7 +1,7 @@
 # dsh-agent-team-autonomy · 代码总编工作室
 
 参考 `dsh-plugin-novel`（小说总编工作室）与 SuperAgent 编排插件做的**代码生产**版本。
-技术总监不写代码，只输出工作流 + 派单给 6 类角色子 Agent；每张单走 `code_task` 账本、
+技术总监不写代码，只输出工作流 + 派单给 6 类角色子 Agent；每张单走工作台账（`<ws>/.code-studio/issues.json`）、
 有 `write_scope` 文件硬边界、过「机器门 `code_check` + 独立审校」两道门。
 
 ## 安装
@@ -22,17 +22,15 @@
 
 | 工具 | 用途 |
 |---|---|
-| `code_roles` | 取某角色卡全文（派单前必读，随提示词一起给子 Agent） |
 | `code_brief` | 组装实现任务上下文包（目标 + 相关文件摘录 + 契约 + 约束 + 验收） |
 | `code_check` | 自动机器门：按给定命令逐条跑，全过才 PASS（技术总监唯一跑命令的窄通道） |
 | `code_state` | 账本视图：任务按状态分组，看下一步该派谁 |
-| `code_task` | 任务账：open/claim/renew/settle/release/cancel/pick/get/list/reclaim/events |
-| `code_dispatch` | 按角色派单（自动套用设置的模型），立即返回子会话 id，不等；支持 variants 平行版本 |
-| `code_eval` | 派单前评估门（对齐 SuperAgent Eval）：按任务单完整度裁 proceed/clarify/reject |
 | `code_review` | 静态审校扫描：待办标记 / console.log / debugger / any / 空 catch / 超长函数 / 硬编码密钥 |
 | `code_map` | 依赖图：扫各包清单建内部依赖有向图、列外部依赖、找循环依赖 |
 | `code_kb` | 代码范例库：按语义（bge-m3 向量，退词法）沉淀/检索「写对了的代码」范例 |
-| `code_studio` | 工作区工作室台账：issue 归属 region、派给持久子会话、开关监听收件目录、建 PR（`assign`/`submit`/`issues`/`regions`/`set`/`dispatch`/`watch`/`pr`） |
+| `code_studio` | 工作室规格化操作入口：14 个 op（submit/dispatch/pending/merge/cancel/issues/set/repos/pr/publish/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
+| `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套 |
+| `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
 
 ## 工作室：监听 → 派单 → 报告（多仓库）
 
@@ -144,7 +142,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 
 - **自动创建**：不必手动建 `.code-studio`。以下任一操作会自动在**工作区根（会话 cwd）**建好骨架：
   打开工作室面板（`/code-studio-watch init`）· `code_studio submit|dispatch` 派单 · `code_studio action:"rule" op:"add"` 写规则 · `/code-studio-watch on` 开监听 · 绑 GitHub 源。
-  纯读账（`issues` / `regions` / `repos` / `code_check` / `code_dispatch`）**不会**创建。要关掉自动创建：在 `cordis.patch.yml` 的 `code-studio` 条目里写 `config: { autoCreate: false }`；也可随时 `/code-studio-watch init` 手动建。
+  纯读账（`issues` / `repos` / `code_check` / `code_state`）**不会**创建。要关掉自动创建：在 `cordis.patch.yml` 的 `code-studio` 条目里写 `config: { autoCreate: false }`；也可随时 `/code-studio-watch init` 手动建。
 
 ### 多仓库工作区（一个工作区里有多个 git 仓库）
 
@@ -185,7 +183,7 @@ lib/                    index.js(注册) dispatch.js executor.js ops.js runner.j
                         studio-store.js studio-memory.js studio-dispatch.js studio-watch.js
                         studio-github.js studio-pr.js studio-intake.js studio-route.js
                         studio-workspace.js studio-rules.js studio-repo.js studio-web.js studio-theme.js
-skills/code-studio/     SKILL.md（操作手册，bundled 扫描自动进技能目录）
+skills/agent-team-autonomy/ SKILL.md（操作手册，bundled 扫描自动进技能目录）
 ```
 
 每个 `studio-*.js` 都是可独立自测的纯逻辑模块（`node lib/studio-store.js` 等自带 demo）。
@@ -208,7 +206,7 @@ createOpRegistry()     // register / run：查实现、校验必填、兜异常�
 | 入口 | 形态 |
 |------|------|
 | `code_op` 工具 | `{ op: 'merge', id: '12' }` —— 14 个 op 都能走这一条 |
-| 具名工具 | `code_studio`（10 个 action）、`code_merge`（4 个），参数表由 `unionSchema` 生成 |
+| 具名工具 | `code_studio`（13 个 action）、`code_merge`（3 个 action），参数表由 `unionSchema` 生成 |
 | HTTP `POST <动作路由>` | `{ "op": "run", "name": "merge", "args": { "id": "12" } }` —— 外部 CLI Agent 用这个 |
 
 `rule` 的子操作字段叫 `ruleOp`（`op` 已被操作名占用），旧的 `op` 仍兼容。

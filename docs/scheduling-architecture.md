@@ -161,7 +161,7 @@ flowchart TD
 
 **约束**：信件里不放代码、不放 diff、不放方案——那些走 issue 台账。信使永远只看摘要，这是它上下文不膨胀的原因。
 
-**落盘（S6 已实现，`lib/studio-letters.js`）**：`<工作区根>/.code-studio/letters/letters.jsonl`，一行一封，append-only（只有「把原信 `state` 改成 `replied`」那一步整文件原子重写）。
+**落盘（S6 已实现，`lib/studio-letters.js`）**：`<工作区根>/.code-studio/letters/letters.jsonl`，一行一封，**只追加**。`lettersRoot()` 把路径钉在主工作区：子会话 cwd 是 `.code-studio/worktrees/issue-N`，在副本里投信也会上溯到主仓信箱——副本合并完就清掉，信不能跟着陪葬。回信同样是追加一行（`re` 指回原信），原信的 `state=replied` 由读路径派生（有行 `re===id` 即视为已回），所以**没有读-改-写**：不会吞并发来信，也不会把坏行顺手删掉。
 
 | 字段 | 说明 |
 |---|---|
@@ -321,7 +321,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 **派单前校验**：库层是 `checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。
 
 **派单层已接线（S6）**：`dispatchIssue` 在 `executorProblem` 之后、建副本之前先算这一单要什么能力——
-- `required = issue.caps`（数组，拆单时显式声明）+ 只读角色隐含的 `sandbox`；
+- `required = issue.caps`（数组，拆单时显式声明）+ 只读角色隐含的 `sandbox`；`caps` 走的是真实入口：`normalizeIssue` 白名单收它、`code_op` 的 submit/dispatch 参数表有它、`code_letter` 之外的工具 schema 原样透传，备单/派单还会把它写进台账（追回、改单从台账读，不靠调用方每次都传）；
 - 执行器的能力表来自自带 `caps` 声明，否则按 `adapter`/`kind` 查 `capsFor()`；都答不出（未知适配器）就**不拦**：未知 ≠ 缺能力，不替它编表；
 - 缺项 → `{ ok:false, code:'CAPS_MISSING', missing:[...] }`，**不建副本、不起会话**，台账不动。
 
@@ -456,6 +456,8 @@ reviewer / auditor 必须有 `sandbox`：执行器钉不住只读，「只读」
 **失败行为**：主管不可用 → 信件排队并告诉用户「已排队，稍后汇总」；项目判定不出 → 问用户一句；从不回「我做不到」。
 
 **它为什么必须独立**：它同时接触所有项目的上下文，如果让它干技术活，用户闲聊与项目细节就会混进判断，这正是金字塔要消除的污染源。它像前台而不是工程师——前台不该改代码，工程师不该接电话。
+
+**落地方式**：本卡是 `ROLE_CARDS.messenger`（`lib/studio-roles.js`），派单时由 `roleCardText(role)` 渲染成文本，`dispatchIssue` 把它包成 `<角色卡>…</角色卡>` 贴在任务书**最前面**（正文在卡之后）。没有登记卡的角色（worker 等）不贴；reviewer/auditor 的任务书由插件自己铸，同样不贴——否则「谁说的话」又混成一段。doc 与实现同源，改卡必须同步改这里。
 
 ## 7. 失败与升级路径
 

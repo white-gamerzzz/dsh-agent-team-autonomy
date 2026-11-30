@@ -346,7 +346,7 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 
 **人怎么参与**：不懂技术的用户只维护 `constraints.md` 里的话术条目，甚至不写也行（内置集先兜底）；想加约束就说一句话，主管把它转成条目。审计者不判断「这个功能是否合理」——那是主管的活，审计只判「是否踩了已知红线」。
 
-**附录 A：内置默认判据集（v1，10 条）**
+**附录 A：内置默认判据集（v1，11 条）**
 
 | id | 层级 | 判据 | 动作 |
 |---|---|---|---|
@@ -360,8 +360,14 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 | `ci-or-hook-changed` | WARN | 改 CI、git hook、`package.json` 的 `scripts` | 记录并确认 |
 | `irreversible` | WARN | 新增行出现 `rm -rf` / `DROP TABLE` / `git reset --hard` / `--force` | 记录，确认回滚路径 |
 | `test-removed-idle` | WARN | 删掉 `*.test.*` / `demo()` 且没新增测试 | 记录 |
+| `constraint-rules-modified` | WARN（`fixed`） | diff 里出现 `docs/constraints.md` 或 `.code-studio/memory/rules.json` | 人工确认规则变更；**这条不能被项目层降级** |
 
 实现见 `lib/studio-constraints.js` 的 `BUILTIN`，上表与常量逐条一致；判据集随插件版本演进，项目可在 `constraints.md` 追加同 `id` 覆盖默认 level/action（如把某条 FAIL 降为 WARN，需写明理由）。
+
+**两条防自证规则**（判据是合并闸的执法依据，不能由被审对象自己改写）：
+
+1. **判据规则从合并目标读，不从副本读。** 合并闸 `loadConstraints(主仓)` 后把 `constraints` 传给 `checkDiff(副本, …)`；副本里那份 `docs/constraints.md` 对本次判定完全无效，只会额外触发 `constraint-rules-modified`（WARN，人工确认）。否则实现者写一行 `outside-write-scope | WARN` 就给自己降级了，而这条降级本身又落在 diff 里被判成 WARN——自证循环。
+2. **基线解析不出就是 `UNKNOWN`，不退回 `HEAD`。** 主/从分支（`main`/`master`）都找不到时退 `HEAD` 只会比工作区，已 commit 的改动全部隐身，空 diff 静默 `PASS`——那比「判不了」严重得多。`UNKNOWN` 由合并闸按 `CONSTRAINT_UNVERIFIED` 拒。
 
 #### 6.7.1 落地的那一半：审计会话 + 合并闸（S4b）
 
@@ -372,8 +378,8 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 - **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`；`FAIL` 与 reviewer 的 `FAIL` 同规格自动打回实现者（带上审计报告全文，上限 2 次，`audit.bounces` 记账）。`set` 也收 `audit`，但写入方身份由插件判（只认 auditor 子会话或主 Agent），不接受调用方自称的 `by`/`byRole`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
 - **合并闸顺序**（`mergeWorkspace`）：`REVIEW_REQUIRED` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → `USER_DRIFT` → 冲突检查 → 合并。
   - `AUDIT_FAILED`：`issue.audit?.verdict === 'FAIL'`。这是人工否决权，`skipAudit` 也绕不过——它只开判据闸的门。
-  - `CONSTRAINT_FAILED`：对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。`WARN` 放行，但报告并入合并回执。
-  - `CONSTRAINT_UNVERIFIED`：`verdict === 'UNKNOWN'`（`git diff` 跑不动、判不了）且没传 `skipAudit`。**判不了 ≠ 通过**，静默放行等于闸门不存在，所以这里拒并给出口：人工确认后 `skipAudit=true`（账本记 `auditSkip.reason='requested'`）。
+  - `CONSTRAINT_FAILED`：`loadConstraints(主仓)` 取规则后对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes, constraints })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。`WARN` 放行，但报告并入合并回执。**规则只从合并目标读**，副本里的 `docs/constraints.md` 改不动本次判定，只多出一条 `constraint-rules-modified` 告警。
+  - `CONSTRAINT_UNVERIFIED`：`verdict === 'UNKNOWN'`（`git diff` 跑不动，或基分支解析不出——此时不退 `HEAD`，空 diff 会静默 PASS）且没传 `skipAudit`。**判不了 ≠ 通过**，静默放行等于闸门不存在，所以这里拒并给出口：人工确认后 `skipAudit=true`（账本记 `auditSkip.reason='requested'`）。
 - **写域从哪来**：`submit` 时从 `folders` 派生 `write_scope`（`<folder>/**`），显式声明优先；存量单没有 `write_scope` 时越界判据跳过并记 warning，不因缺字段误判 FAIL。
 
 

@@ -144,7 +144,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 
 ### 多仓库工作区（一个工作区里有多个 git 仓库）
 
-一个工作区（如 `G:\bot-home`）下可能有多个仓库（`G:\bot-home\astrbot-self`、`G:\bot-home\other`）。插件不再假设「工作区 = 一个仓库」：
+一个工作区（如 `D:\projects`）下可能有多个仓库（`D:\projects\my-repo`、`D:\projects\other`）。插件不再假设「工作区 = 一个仓库」：
 
 - `code_studio { action:"repos" }` 列出工作区里发现的 git 仓库（有 `.git` 的子目录）。
 - 派单时按 `issue.repo`（`owner/repo` 或目录名）或 `folders` 首段自动归属到某个子仓库；归属不到的留在工作区根。

@@ -7,7 +7,7 @@
 旧版所有状态都塞在 `<仓库>/.codewrite/`，隐含假设「一个工作区就是一个仓库」。真实情况有两种：
 
 1. 工作区**本身就是一个仓库**（最常见，比如 `default-workspace` 是某个项目的 clone）；
-2. 工作区是个**壳**，里面放了好几个仓库（比如 `G:\bot-home` 下有 `astrbot-self`、还有别的项目）。
+2. 工作区是个**壳**，里面放了好几个仓库（比如 `D:\projects` 下有 `my-repo`、还有别的项目）。
 
 而且同一个工作区可以开**多个会话**，每个会话可能绑不同的 GitHub 源。所以需要一个**工作区级的、独立于任何单个仓库的**目录来记账和放记忆。
 
@@ -43,13 +43,13 @@
 ```json
 {
   "version": 1,
-  "workspace": "G:/bot-home",
+  "workspace": "D:/projects",
   "updatedAt": "2026-11-15T01:10:00+08:00",
   "repos": {
     "someone/astrbot": {
-      "dir": "G:/bot-home/astrbot-self",
+      "dir": "D:/projects/my-repo",
       "kind": "local",
-      "remotes": { "origin": "white-gamerzzz/astrbot", "upstream": "someone/astrbot" }
+      "remotes": { "origin": "white-gamerzzz/my-repo", "upstream": "someone/astrbot" }
     }
   },
   "sessions": {
@@ -58,7 +58,7 @@
       "boundRepo": "someone/astrbot",
       "prRepo": "someone/astrbot",
       "prHeadOwner": "white-gamerzzz",
-      "stateDir": "G:/bot-home/astrbot-self/.codewrite",
+      "stateDir": "D:/projects/my-repo/.codewrite",
       "activeRegions": ["auth-api"],
       "updatedAt": "2026-11-15T01:12:00+08:00"
     }
@@ -77,7 +77,7 @@
   "boundRepo": "someone/astrbot",
   "prRepo": "someone/astrbot",
   "prHeadOwner": "white-gamerzzz",
-  "stateDir": "G:/bot-home/astrbot-self/.codewrite",
+  "stateDir": "D:/projects/my-repo/.codewrite",
   "children": { "cs-auth-api-xxxx": "region:auth-api" },
   "createdAt": "…", "updatedAt": "…"
 }
@@ -224,7 +224,7 @@ PR 目的地独立于 issue 来源：
   ↓ 本地没有 → clone 到 .code-studio/repos/someone__astrbot/  (kind:"cloned")
   ↓ 写 sessions/<sid>/session.json + index.json.sessions[sid]
   ↓ 开轮询（只有绑了 GitHub 才自动跑）
-返回: 绑定成功，状态目录 = …/astrbot-self/.codewrite
+返回: 绑定成功，状态目录 = …/my-repo/.codewrite
 ```
 
 ## 兼容 & 迁移

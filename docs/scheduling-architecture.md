@@ -348,19 +348,18 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 
 | id | 层级 | 判据 | 动作 |
 |---|---|---|---|
-| `outside-write-scope` | FAIL | 改动路径不在任务书声明的 allowlist 内 | 打回 |
-| `delete-not-declared` | FAIL | 删除文件/整段函数而任务书未声明 | 打回 |
-| `dependency-added` | FAIL | 新增运行时依赖（package.json/requirements 等）未在任务书声明 | 打回 |
-| `dependency-removed` | FAIL | 删除既有依赖 | 打回 |
-| `data-migration` | FAIL | 改数据结构/schema/落盘格式且无迁移脚本 | 打回或升 HIGH 终审 |
-| `secret-in-code` | FAIL | diff 出现疑似密钥/token/私钥字面量 | 打回 |
-| `auth-weakened` | FAIL | 权限/鉴权/沙箱代码被放宽 | 打回 |
-| `outbound-network` | FAIL | 新增对外网络请求或上传本地数据 | 打回或升 HIGH |
-| `ci-or-hook-changed` | FAIL | 改 CI、git hook、构建脚本的默认行为 | 打回 |
-| `irreversible` | WARN | 破坏性操作无备份/无回滚路径（如 `rm -rf`、`--force`、整表覆盖） | 记录，主管决定 |
-| `test-removed-idle` | WARN | 删掉或跳过既有断言/测试 | 记录 |
+| `outside-write-scope` | FAIL | 改动路径不在 `write_scope` / folders 声明的 allowlist 内 | 打回 |
+| `delete-not-declared` | FAIL | 删除文件而任务书未声明删除 | 打回 |
+| `dependency-added` | WARN | `package.json` 新增 dependencies / devDependencies | 记录并确认必要性 |
+| `data-migration` | FAIL | 改数据结构 / schema / `migrations/` / `*.sql` | 打回或升 HIGH 终审 |
+| `secret-in-code` | FAIL | 新增行出现疑似密钥 / token / 私钥字面量 | 打回并轮换凭证 |
+| `auth-weakened` | FAIL | 含 auth/token/permission 的文件里删掉了校验行 | 打回 |
+| `outbound-network` | WARN | 新增行里有 `fetch(` / `http.request` / `net.connect` 指向新主机 | 记录并确认数据边界 |
+| `ci-or-hook-changed` | WARN | 改 CI、git hook、`package.json` 的 `scripts` | 记录并确认 |
+| `irreversible` | WARN | 新增行出现 `rm -rf` / `DROP TABLE` / `git reset --hard` / `--force` | 记录，确认回滚路径 |
+| `test-removed-idle` | WARN | 删掉 `*.test.*` / `demo()` 且没新增测试 | 记录 |
 
-判据集随插件版本演进；项目可在 `constraints.md` 追加 `id` 覆盖默认（如把某条 FAIL 降为 WARN，需写明理由）。
+实现见 `lib/studio-constraints.js` 的 `BUILTIN`，上表与常量逐条一致；判据集随插件版本演进，项目可在 `constraints.md` 追加同 `id` 覆盖默认 level/action（如把某条 FAIL 降为 WARN，需写明理由）。
 
 ### 6.8 信使角色卡（L0，唯一不碰代码的角色）
 

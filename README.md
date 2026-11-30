@@ -24,6 +24,7 @@
 | `code_check` | 自动机器门：按给定命令逐条跑，全过才 PASS（技术总监唯一跑命令的窄通道） |
 | `code_state` | 账本视图：任务按状态分组，看下一步该派谁 |
 | `code_review` | 静态审校扫描：待办标记 / console.log / debugger / any / 空 catch / 超长函数 / 硬编码密钥 |
+| `code_constraints` | 审计判据引擎：三层判据（内置 10 条 + `docs/constraints.md` + `rules.json`）合并；`action=check` 跑 diff 出 `VERDICT: PASS\|FAIL\|WARN` |
 | `code_map` | 依赖图：扫各包清单建内部依赖有向图、列外部依赖、找循环依赖 |
 | `code_kb` | 代码范例库：按语义（bge-m3 向量，退词法）沉淀/检索「写对了的代码」范例 |
 | `code_studio` | 工作室规格化操作入口：17 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |

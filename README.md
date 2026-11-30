@@ -28,7 +28,7 @@
 | `code_map` | 依赖图：扫各包清单建内部依赖有向图、列外部依赖、找循环依赖 |
 | `code_kb` | 代码范例库：按语义（bge-m3 向量，退词法）沉淀/检索「写对了的代码」范例 |
 | `code_studio` | 工作室规格化操作入口：17 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
-| `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套。合并三道关：`dispatch id=N role=reviewer`（语义审校，不过就拒 `REVIEW_REQUIRED`）、判据闸（合并闸自己在副本上跑 `checkDiff`，规则取自主仓：FAIL 拒 `CONSTRAINT_FAILED`，跑不动/无基线拒 `CONSTRAINT_UNVERIFIED`）、`dispatch id=N role=auditor`（可选的人工复核票，写了 FAIL 就是否决 `AUDIT_FAILED`）。`merge id=N skipReview=true skipAudit=true` 是显式留痕的旁路：`skipAudit` 只开判据闸的门，绕不过 `AUDIT_FAILED` |
+| `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套。合并三道关：`dispatch id=N role=reviewer`（语义审校，不过就拒 `REVIEW_REQUIRED`）、判据闸（合并闸自己在副本上跑 `checkDiff`，规则取自主仓：FAIL 拒 `CONSTRAINT_FAILED`，跑不动/无基线拒 `CONSTRAINT_UNVERIFIED`）、`dispatch id=N role=auditor`（可选的人工复核票，写了 FAIL 就是否决 `AUDIT_FAILED`）。`merge id=N skipReview=true skipAudit=true` 是显式留痕的旁路：`skipAudit` 只开判据闸的门，绕不过 `AUDIT_FAILED`。判定收敛在纯函数 `lib/studio-gate-policy.js` 的 `decideRelease`：报告里有人工级高危（表格行首列为 `高`/`严重`/`high`）或判据 `WARN` 命中敏感类别（`data-migration`/`secret-in-code`/`auth-weakened`）时 issue 转 `APPROVING` 并拒 `APPROVAL_REQUIRED`，人确认后 `merge id=N approve=true` 重试（账本记 `approved:{by,at}`） |
 | `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
 | `code_role_heartbeat` | 主管锚点心跳：写 `roles/<role>/state.md`（delta/state/risk/next），可选追加 `decisions.md`；换会话后自动注入 |
 

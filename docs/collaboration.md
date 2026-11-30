@@ -90,6 +90,18 @@
 
 **分支保护**（建议协作项目开）：CI 必须绿 + ≥1 人 approve + 无冲突。
 
+**本地 `code_merge` 的合并前置条件**（顺序即闸门顺序，任一不过不落地、改动留在副本）：
+
+| 闸 | 拒绝码 | 怎么过 |
+|---|---|---|
+| 主工作树干净 | `USER_DRIFT` | 先提交或确认主目录改动 |
+| 审校结论 PASS | `REVIEW_REQUIRED` | `code_op dispatch id=N role=reviewer`（或 `skipReview=true` 留痕） |
+| 审计结论 PASS | `AUDIT_REQUIRED` | `code_op dispatch id=N role=auditor`（或 `skipAudit=true` 留痕） |
+| 判据引擎不判 FAIL | `CONSTRAINT_FAILED` | 修掉越界/删未声明/密钥等命中项；**`skipAudit` 跳不过这条** |
+| 无冲突 | `MERGE_CONFLICT` | 去副本解冲突，`rebased=true` 重试 |
+
+审计是**代码级**的机器判据复核（跑 `checkDiff` 读 diff），审校是**语义级**的人读评审，两者不同源、不能互相顶替。
+
 ## 9. Agent 代劳合并：两层
 
 - **硬规则合并 = GitHub auto-merge**（原生，零代码）：`gh pr merge --auto --squash` 点上即可

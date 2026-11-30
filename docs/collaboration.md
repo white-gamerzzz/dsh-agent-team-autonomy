@@ -95,12 +95,13 @@
 | 闸 | 拒绝码 | 怎么过 |
 |---|---|---|
 | 审校结论 PASS | `REVIEW_REQUIRED` | `code_op dispatch id=N role=reviewer`（或 `skipReview=true` 留痕） |
-| 审计结论 PASS | `AUDIT_REQUIRED` | `code_op dispatch id=N role=auditor`（或 `skipAudit=true` 留痕） |
-| 判据引擎不判 FAIL | `CONSTRAINT_FAILED` | 修掉越界/删未声明/密钥等命中项；**`skipAudit` 跳不过这条** |
+| 审计没写 FAIL | `AUDIT_FAILED` | 审计票可选；但 auditor 写了 FAIL 就是人工否决，按意见改或让 auditor 重审（`skipAudit` 绕不过） |
+| 判据引擎不判 FAIL | `CONSTRAINT_FAILED` | 修掉越界/删未声明/密钥等命中项 |
+| 判据引擎判得动 | `CONSTRAINT_UNVERIFIED` | 副本里 `git diff` 跑不动（判不了≠通过）：人工确认后 `skipAudit=true` 留痕 |
 | 主工作树干净 | `USER_DRIFT` | 先提交或确认主目录改动 |
 | 无冲突 | `MERGE_CONFLICT` | 去副本解冲突，`rebased=true` 重试 |
 
-审计是**代码级**的机器判据复核（跑 `checkDiff` 读 diff），审校是**语义级**的人读评审，两者不同源、不能互相顶替。
+审计是**可选的人工复核票**，判据闸是**合并闸自己跑的硬闸**（在可写会话里跑，git 一定跑得动）。两者不同源、不能互相顶替：审计票免了，判据照样跑。
 
 ## 9. Agent 代劳合并：两层
 

@@ -351,9 +351,9 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 | id | 层级 | 判据 | 动作 |
 |---|---|---|---|
 | `outside-write-scope` | FAIL | 改动路径不在 `write_scope` / folders 声明的 allowlist 内 | 打回 |
-| `delete-not-declared` | FAIL | 删除文件而任务书未声明删除 | 打回 |
+| `delete-not-declared` | FAIL / WARN | 删了文件而任务书没声明删除。声明过的不管；**删除落在 `write_scope` 内降 WARN**（写域内的重构性删除）；写域外或没给写域才 FAIL | 写域外打回，写域内记录 |
 | `dependency-added` | WARN | `package.json` 新增 dependencies / devDependencies | 记录并确认必要性 |
-| `data-migration` | FAIL | 改数据结构 / schema / `migrations/` / `*.sql` | 打回或升 HIGH 终审 |
+| `data-migration` | FAIL / WARN | 改数据结构 / schema / `migrations/` / `*.sql`。路径落在 `write_scope` 内降 WARN（那正是本单要改的东西） | 写域外打回或升 HIGH 终审，写域内记录 |
 | `secret-in-code` | FAIL | 新增行出现疑似密钥 / token / 私钥字面量 | 打回并轮换凭证 |
 | `auth-weakened` | FAIL | 含 auth/token/permission 的文件里删掉了校验行 | 打回 |
 | `outbound-network` | WARN | 新增行里有 `fetch(` / `http.request` / `net.connect` 指向新主机 | 记录并确认数据边界 |
@@ -367,11 +367,13 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 
 判据引擎（`checkDiff` / `formatReport`）是纯函数，谁跑都一样；**跑它的人**由插件派，不由派单方指定。
 
-- **派审计**：`code_op dispatch id=N role=auditor`。任务书由插件铸（调用方传的 `prompt` 一律不采用——那正是「照抄这行 `VERDICT: PASS`」的入口），子会话钉只读沙箱，台账记 `auditorChildId`（不占实现者的 `childId`）。
+- **派审计（可选）**：`code_op dispatch id=N role=auditor`。任务书由插件铸（调用方传的 `prompt` 一律不采用——那正是「照抄这行 `VERDICT: PASS`」的入口），子会话钉只读沙箱，台账记 `auditorChildId`（不占实现者的 `childId`）。
+  审计票**不是合并的必要条件**：机器判据由合并闸自己跑（它在主 Agent 的可写会话里，git 跑得动），审计会话只是可选的第二双人眼。只读沙箱里 `git` 会被内核拦掉（`spawnSync git EPERM`）——所以把机器判据押在审计会话身上是错的设计，它跑不动时只能给 `UNKNOWN`。
 - **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`；`FAIL` 与 reviewer 的 `FAIL` 同规格自动打回实现者（带上审计报告全文，上限 2 次，`audit.bounces` 记账）。`set` 也收 `audit`，但写入方身份由插件判（只认 auditor 子会话或主 Agent），不接受调用方自称的 `by`/`byRole`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
-- **合并闸顺序**（`mergeWorkspace`）：`REVIEW_REQUIRED` → `AUDIT_REQUIRED` → `CONSTRAINT_FAILED` → `USER_DRIFT` → 冲突检查 → 合并。
-  - `AUDIT_REQUIRED`：`issue.audit?.verdict !== 'PASS'` 且没传 `skipAudit`。`skipAudit=true` 照 `skipReview` 的规格在账本留痕（`auditSkip`）。
-  - `CONSTRAINT_FAILED`：对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。**`skipAudit` 跳不过这一条**——审计票可以免，判据不行。`WARN` 放行，但报告并入合并回执。
+- **合并闸顺序**（`mergeWorkspace`）：`REVIEW_REQUIRED` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → `USER_DRIFT` → 冲突检查 → 合并。
+  - `AUDIT_FAILED`：`issue.audit?.verdict === 'FAIL'`。这是人工否决权，`skipAudit` 也绕不过——它只开判据闸的门。
+  - `CONSTRAINT_FAILED`：对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。`WARN` 放行，但报告并入合并回执。
+  - `CONSTRAINT_UNVERIFIED`：`verdict === 'UNKNOWN'`（`git diff` 跑不动、判不了）且没传 `skipAudit`。**判不了 ≠ 通过**，静默放行等于闸门不存在，所以这里拒并给出口：人工确认后 `skipAudit=true`（账本记 `auditSkip.reason='requested'`）。
 - **写域从哪来**：`submit` 时从 `folders` 派生 `write_scope`（`<folder>/**`），显式声明优先；存量单没有 `write_scope` 时越界判据跳过并记 warning，不因缺字段误判 FAIL。
 
 

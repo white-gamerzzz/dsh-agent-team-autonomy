@@ -82,7 +82,7 @@
 **验收**
 - direct 单：派单后无 planner 会话，直接进 RUNNING。
 - standard 单：planner 出方案 → auditor PASS → 直接 READY（台账里看不到 APPROVING）。
-- 制造一条越界写（方案声明 `lib/`，diff 改 `web/`）→ auditor 报 `outside-write-scope` FAIL，回 PLANNING。
+- 制造一条越界写（方案声明 `lib/`，diff 改 `web/`）→ auditor 报 `outside-write-scope` FAIL，自动打回实现者，任务书里带这条判据命中项。
 - 在 `constraints.md` 加一条硬约束 → 审计命中该 id。
 
 **回滚**：状态机与派单路径都在 `studio-dispatch.js`/`ops.js` 内，git revert 该 commit 回到「lead 直接派单」。

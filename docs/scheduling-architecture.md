@@ -94,7 +94,7 @@ flowchart TD
 | `MERGEABLE` | 主管/合并闸 | → `DONE`（冲突 → `RUNNING`） |
 | `DONE` | 归档 | 写记忆/知识 |
 
-插件台账（`.code-studio/issues.json`）只落实现用得上的那几个：`READY` / `RUNNING` / `PLANNING` / `AUDITING` / `APPROVING` / `REVIEW` / `DONE` / `FAILED`（`lib/studio-store.js` 的 `STATUSES`）。账本状态宽松（未知值不抛），谁合法由工具层校验；存量单不动。
+插件台账（`.code-studio/issues.json`）的状态白名单是 `READY` / `RUNNING` / `PLANNING` / `AUDITING` / `APPROVING` / `REVIEW` / `DONE` / `FAILED`（`lib/studio-store.js` 的 `STATUSES`）。其中插件**自己只写** `READY` / `RUNNING` / `REVIEW` / `DONE` / `FAILED`；`PLANNING` / `AUDITING` / `APPROVING` 是给规划者段（§4 上图）和外部执行器留的位置，当前无代码写入 —— 写进去也能被 `code_state` 照实列出来，不会从视图里消失。账本状态宽松（未知值不抛），谁合法由工具层校验；存量单不动。
 
 ## 5. 角色卡要点
 
@@ -368,8 +368,8 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 判据引擎（`checkDiff` / `formatReport`）是纯函数，谁跑都一样；**跑它的人**由插件派，不由派单方指定。
 
 - **派审计**：`code_op dispatch id=N role=auditor`。任务书由插件铸（调用方传的 `prompt` 一律不采用——那正是「照抄这行 `VERDICT: PASS`」的入口），子会话钉只读沙箱，台账记 `auditorChildId`（不占实现者的 `childId`）。
-- **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`。`set` 不接受 `audit`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
-- **合并闸顺序**（`mergeWorkspace`）：`USER_DRIFT` → `REVIEW_REQUIRED` → `AUDIT_REQUIRED` → `CONSTRAINT_FAILED` → 合并。
+- **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`；`FAIL` 与 reviewer 的 `FAIL` 同规格自动打回实现者（带上审计报告全文，上限 2 次，`audit.bounces` 记账）。`set` 也收 `audit`，但写入方身份由插件判（只认 auditor 子会话或主 Agent），不接受调用方自称的 `by`/`byRole`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
+- **合并闸顺序**（`mergeWorkspace`）：`REVIEW_REQUIRED` → `AUDIT_REQUIRED` → `CONSTRAINT_FAILED` → `USER_DRIFT` → 冲突检查 → 合并。
   - `AUDIT_REQUIRED`：`issue.audit?.verdict !== 'PASS'` 且没传 `skipAudit`。`skipAudit=true` 照 `skipReview` 的规格在账本留痕（`auditSkip`）。
   - `CONSTRAINT_FAILED`：对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。**`skipAudit` 跳不过这一条**——审计票可以免，判据不行。`WARN` 放行，但报告并入合并回执。
 - **写域从哪来**：`submit` 时从 `folders` 派生 `write_scope`（`<folder>/**`），显式声明优先；存量单没有 `write_scope` 时越界判据跳过并记 warning，不因缺字段误判 FAIL。

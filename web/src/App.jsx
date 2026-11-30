@@ -45,8 +45,10 @@ function PixelBoard({ issues, sel, onSelect }) {
   onSelectRef.current = onSelect;
   // 时间轴缩放（Alt+滚轮，剪辑软件式）：z ∈ [0.35,3]，只拉伸水平几何，记忆在 localStorage
   const [zoom, setZoom] = useState(() => {
-    const v = Number(localStorage.getItem('cs.zoom'));
-    return v >= 0.35 && v <= 3 ? v : 1;
+    try {
+      const v = Number(localStorage.getItem('code-studio.zoom'));
+      return v >= 0.35 && v <= 3 ? v : 1;
+    } catch { return 1; }
   });
   const zoomRef = useRef(zoom);
   const pendingScroll = useRef(null); // 缩放后要设置的 scrollLeft（锚点保持）
@@ -80,7 +82,7 @@ function PixelBoard({ issues, sel, onSelect }) {
       const anchor = Math.max(0, Math.min(wrap.clientWidth, e.clientX - rect.left));
       const px = wrap.scrollLeft + anchor;
       zoomRef.current = zNew;
-      try { localStorage.setItem('cs.zoom', String(zNew)); } catch { /* ignore */ }
+      try { localStorage.setItem('code-studio.zoom', String(zNew)); } catch { /* ignore */ }
       pendingScroll.current = px * (zNew / zOld) - anchor;
       setZoom(zNew);
     };
@@ -189,8 +191,8 @@ const SOLO_MONITOR = VIEW === 'monitor';
 
 export default function App({ boot }) {
   const [snap, setSnap] = useState(null);
-  const [sel, setSel] = useState(() => { try { return localStorage.getItem('cs.sel') || undefined; } catch { return undefined; } });
-  const [repo, setRepo] = useState(() => { try { return localStorage.getItem('cs.repo') || ''; } catch { return ''; } });
+  const [sel, setSel] = useState(() => { try { return localStorage.getItem('code-studio.sel') || undefined; } catch { return undefined; } });
+  const [repo, setRepo] = useState(() => { try { return localStorage.getItem('code-studio.repo') || ''; } catch { return ''; } });
   const [expanded, setExpanded] = useState({});
   const [q, setQ] = useState('');
   /* 窄面板（DSH 右栏）默认分体：一次只显示一个窗格，rail 的窗格按钮切换 */
@@ -207,9 +209,19 @@ export default function App({ boot }) {
     toast._t = setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
+  /* 世代守卫：仓库切换期间到达的旧轮询响应直接丢弃，避免把上个仓库的状态刷进来 */
+  const repoRef = useRef(repo);
+  repoRef.current = repo;
   const load = useCallback(async () => {
-    try { setSnap(await api('/code-studio/api/state')); setLoadErr(null); }
-    catch (e) { const m = String((e && e.message) || e); setLoadErr(m); if (m !== lastErrRef.current) toast('读取失败：' + m, true); lastErrRef.current = m; }
+    const repoAt = repoRef.current;
+    try {
+      const s = await api('/code-studio/api/state');
+      if (repoAt === repoRef.current) { setSnap(s); setLoadErr(null); }
+    }
+    catch (e) {
+      if (repoAt !== repoRef.current) return;
+      const m = String((e && e.message) || e); setLoadErr(m); if (m !== lastErrRef.current) toast('读取失败：' + m, true); lastErrRef.current = m;
+    }
   }, [toast]);
 
   useEffect(() => { load(); const t = setInterval(load, 6000); return () => clearInterval(t); }, [load]);
@@ -218,8 +230,8 @@ export default function App({ boot }) {
   useEffect(() => {
     if (!SOLO_MONITOR && !SOLO_REPOS) return () => undefined;
     const on = (e) => {
-      if (e.key === 'cs.sel' && e.newValue) setSel(e.newValue);
-      if (e.key === 'cs.repo') setRepo(e.newValue || '');
+      if (e.key === 'code-studio.sel' && e.newValue) setSel(e.newValue);
+      if (e.key === 'code-studio.repo') setRepo(e.newValue || '');
     };
     window.addEventListener('storage', on);
     return () => window.removeEventListener('storage', on);
@@ -227,16 +239,16 @@ export default function App({ boot }) {
 
   const pickSel = (id) => {
     setSel(id);
-    try { localStorage.setItem('cs.sel', String(id)); } catch { /* 无痕模式忽略 */ }
+    try { localStorage.setItem('code-studio.sel', String(id)); } catch { /* 无痕模式忽略 */ }
   };
 
-  /* 仓库列表 → 监控：写 cs.repo（+ 首个 issue 进 cs.sel），再让宿主打开监控面板 */
+  /* 仓库列表 → 监控：写 code-studio.repo（+ 首个 issue 进 code-studio.sel），再让宿主打开监控面板 */
   const pickRepo = (dir, firstId) => {
     setRepo(dir || '');
-    try { localStorage.setItem('cs.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
+    try { localStorage.setItem('code-studio.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
     /* 换仓库时清掉旧选中，报告不再串仓（除非调用方指定了该仓的首个 issue） */
     if (firstId) pickSel(firstId); else pickSel('');
-    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, '*'); } catch { /* 跨域忽略 */ }
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, location.origin); } catch { /* 跨域忽略 */ }
   };
 
   const act = useCallback(async (op, extra, opts) => {
@@ -535,7 +547,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   const removeBusyRef = useRef(false);
   const [expanded, setExpanded] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('cs.wsExpanded.v1') || '{}');
+      const saved = JSON.parse(localStorage.getItem('code-studio.wsExpanded.v1') || '{}');
       return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     } catch { return {}; }
   });
@@ -562,7 +574,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   }, [repos, workspaces, dir]);
   const toggle = (key, open) => setExpanded((current) => {
     const next = { ...current, [key]: !open };
-    try { localStorage.setItem('cs.wsExpanded.v1', JSON.stringify(next)); } catch { /* 无痕模式忽略 */ }
+    try { localStorage.setItem('code-studio.wsExpanded.v1', JSON.stringify(next)); } catch { /* 无痕模式忽略 */ }
     return next;
   });
   const metaOf = (its) => {
@@ -792,7 +804,7 @@ function Report({ issue }) {
         {fold.length > 0 && <span className="chip sm">{fold.join(', ')}</span>}
         {Array.isArray(issue.tags) && issue.tags.length > 0 && <span className="chip sm">{issue.tags.join(', ')}</span>}
       </div>
-      {issue.prUrl && <a className="prlink" href={issue.prUrl} target="_blank" rel="noreferrer">{issue.prUrl}</a>}
+      {issue.prUrl && /^https?:\/\//.test(issue.prUrl) && <a className="prlink" href={issue.prUrl} target="_blank" rel="noreferrer">{issue.prUrl}</a>}
       {issue.changedFiles && issue.changedFiles.length > 0 && (
         <div className="files">{issue.changedFiles.map((f) => <code key={String(f)}>{String(f)}</code>)}</div>
       )}

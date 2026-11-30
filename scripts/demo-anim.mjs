@@ -1,6 +1,6 @@
 // 生长树动画演示：往目标仓库的 issues.json 注入 4 个演示 issue，按时间轴推进状态。
-// 用法: node scripts/demo-anim.mjs [--dir <仓库路径>] [--delay 60] [--step 8] [--clean]
-//   --dir    目标仓库（默认 DSH default-workspace）
+// 用法: node scripts/demo-anim.mjs --dir <仓库路径> [--delay 60] [--step 8] [--clean]
+//   --dir    目标仓库（必填，无默认值）
 //   --delay  开跑前倒计时秒数（给你切到面板的时间）
 //   --step   每步状态推进间隔秒数（面板 6s 轮询，>=7 才保证每步被看到）
 //   --clean  只清理演示 issue 后退出
@@ -10,7 +10,9 @@ import { join, resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
-const DIR = resolve(arg('--dir', 'C:/Users/White/Documents/deepseek-harness/default-workspace'));
+const dirArg = arg('--dir', '');
+if (!dirArg) { console.error('缺少 --dir <仓库路径>'); process.exit(2); }
+const DIR = resolve(dirArg);
 const DELAY = Number(arg('--delay', '60'));
 const STEP = Number(arg('--step', '8'));
 const FILE = join(DIR, '.code-studio', 'issues.json');

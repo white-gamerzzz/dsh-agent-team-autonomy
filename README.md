@@ -12,11 +12,9 @@
 - insert:
     - id: code-studio
       name: 'dsh-agent-team-autonomy'
-    - id: code-studio-agent-models
-      name: 'dsh-agent-team-autonomy/agent-models'
 ```
 
-角色 → 模型指派在设置页的 `code-studio-agent-models` 条目里配（`enabled` + `assignments[{role,provider,model,reasoningEffort}]`）；未指派的角色继承技术总监的模型。
+派出去的子 Agent 直接继承技术总监（当前会话）的模型与 reasoning effort；插件本身不再提供「角色 → 模型」指派页。
 
 ## 工具
 
@@ -28,7 +26,7 @@
 | `code_review` | 静态审校扫描：待办标记 / console.log / debugger / any / 空 catch / 超长函数 / 硬编码密钥 |
 | `code_map` | 依赖图：扫各包清单建内部依赖有向图、列外部依赖、找循环依赖 |
 | `code_kb` | 代码范例库：按语义（bge-m3 向量，退词法）沉淀/检索「写对了的代码」范例 |
-| `code_studio` | 工作室规格化操作入口：14 个 op（submit/dispatch/pending/merge/cancel/issues/set/repos/pr/publish/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
+| `code_studio` | 工作室规格化操作入口：17 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
 | `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套 |
 | `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
 
@@ -92,7 +90,7 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 除了让外部程序往 `<repo>/.codewrite/inbox/*.json` 丢文件，插件还在本机起了一个 HTTP 入口，程序化提交 issue：
 
 ```
-POST http://127.0.0.1:&lt;ds h端口&gt;/code-studio/intake
+POST http://127.0.0.1:<DSH 端口>/code-studio/intake
 content-type: application/json
 {
   "repo": "C:/path/to/your-repo",   // 或项目名；省略用当前会话 cwd
@@ -193,7 +191,7 @@ skills/agent-team-autonomy/ SKILL.md（操作手册，bundled 扫描自动进技
 派单、合并、中止这些能力只在一处定义，工具层与 HTTP 层都是它的薄适配器：
 
 ```js
-OPS = [{ name, summary, params: [...], required: [...] }, ...]   // 14 个 op，唯一真相源
+OPS = [{ name, summary, params: [...], required: [...] }, ...]   // 17 个 op，唯一真相源
 canonicalOp(name)      // 别名归一：submit -> dispatch, status -> mergeStatus
 opSchema(name)         // 单个 op 的 JSON Schema
 unionSchema(names)     // 一个工具承载多个 op 时用（code_studio / code_merge 的 parameters 由它生成）
@@ -205,7 +203,7 @@ createOpRegistry()     // register / run：查实现、校验必填、兜异常�
 
 | 入口 | 形态 |
 |------|------|
-| `code_op` 工具 | `{ op: 'merge', id: '12' }` —— 14 个 op 都能走这一条 |
+| `code_op` 工具 | `{ op: 'merge', id: '12' }` —— 17 个 op 都能走这一条 |
 | 具名工具 | `code_studio`（13 个 action）、`code_merge`（3 个 action），参数表由 `unionSchema` 生成 |
 | HTTP `POST <动作路由>` | `{ "op": "run", "name": "merge", "args": { "id": "12" } }` —— 外部 CLI Agent 用这个 |
 

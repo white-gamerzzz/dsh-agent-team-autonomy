@@ -5,6 +5,7 @@ node_modules/
 # 运行时数据（工作区里的工作室台账，不该进版本库）
 .codewrite/
 **/.codewrite/
+.code-studio/
 *.log
 unlag-reload.log
 
@@ -18,5 +19,5 @@ Thumbs.db
 *.tmp
 *.bak
 
-# ǰ�˹����м����� scripts/mkappcss.cjs �� web/studio.css ���ɣ�
+# 前端构建中间产物（由 scripts/mkappcss.cjs 从 web/studio.css 生成）
 web/src/app.css

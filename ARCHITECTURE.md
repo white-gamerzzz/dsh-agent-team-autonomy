@@ -1,6 +1,6 @@
 # 工作区状态目录架构（`.code-studio`）
 
-> 状态：**设计定稿，尚未实现**。本文档只记录设计，代码落地见文末「落地清单」。
+> 状态：**已基本落地**（`lib/studio-workspace.js` / `studio-repo.js` / `studio-rules.js` 等；个别细节以 lib 实现为准）。设计与落地对照见文末「落地清单」。
 
 ## 为什么有这个目录
 
@@ -233,15 +233,14 @@ PR 目的地独立于 issue 来源：
 - 旧路径 `<仓库>/.codewrite/editor/` 的记忆**保留只读兼容**（读回时旧路径也扫，新写入一律进 `.code-studio/sessions/<sid>/`）。
 - `.code-studio/.gitignore` 默认忽略 `repos/` 与 token 类文件。
 
-## 落地清单（尚未做）
+## 落地清单（已核对 lib 实现）
 
-- [ ] `lib/studio-workspace.js`：读写 `.code-studio/index.json` + `sessions/<sid>/session.json`，原子写。
-- [ ] `lib/studio-repo.js`：发现仓库（本体/子目录）、`git remote -v` 收集所有 slug、按 slug 匹配、缺失 clone、解析 issue 归属、算 PR 目的地。
-- [ ] `lib/studio-rules.js`：读写 `memory/rules.json`、`addRule/listRules/removeRule` 纯函数、`rulesForRole(rules, role)` 过滤、归一化+去重+超限归档。
-- [ ] `code_studio` 工具加 `action:"rule"`（op=add/list/remove，带 scope/tags）。
-- [ ] 记忆四层迁到 `.code-studio`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
-- [ ] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
-- [ ] `ensureWatcher` 只在绑了 GitHub 时自动轮询。
-- [ ] `studio-pr.js` 按 `prRepo/prHeadOwner` 拼 `gh pr create`。
-- [ ] 绑定命令扩展 `--pr` / `--head` 参数。
-- [ ] 全量自检（node --check + demo + 探针）+ commit + push。
+- [x] `lib/studio-workspace.js`：读写 `.code-studio/index.json` + `sessions/<sid>/session.json`，原子写。
+- [x] `lib/studio-repo.js`：发现仓库（本体/子目录）、`git remote -v` 收集所有 slug、按 slug 匹配、缺失 clone、解析 issue 归属、算 PR 目的地。
+- [x] `lib/studio-rules.js`：读写 `memory/rules.json`、`addRule/listRules/removeRule` 纯函数、`rulesForRole(rules, role)` 过滤、归一化+去重+超限归档。
+- [x] `code_studio` 工具加 `action:"rule"`（op=add/list/remove，带 scope/tags）。
+- [x] 记忆四层迁到 `.code-studio`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
+- [x] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
+- [x] `ensureWatcher` 只在绑了 GitHub 时自动轮询。
+- [x] `studio-pr.js` 按 `prRepo/prHeadOwner` 拼 `gh pr create`（显式 `prRepo`/`prHeadOwner` 参数，未做 CLI `--pr`/`--head` 旗标——已被参数覆盖替代）。
+- [x] 全量自检（node --check + demo + 探针）+ commit。

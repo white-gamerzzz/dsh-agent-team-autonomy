@@ -376,13 +376,14 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 - **派审计（可选）**：`code_op dispatch id=N role=auditor`。任务书由插件铸（调用方传的 `prompt` 一律不采用——那正是「照抄这行 `VERDICT: PASS`」的入口），子会话钉只读沙箱，台账记 `auditorChildId`（不占实现者的 `childId`）。
   审计票**不是合并的必要条件**：机器判据由合并闸自己跑（它在主 Agent 的可写会话里，git 跑得动），审计会话只是可选的第二双人眼。只读沙箱里 `git` 会被内核拦掉（`spawnSync git EPERM`）——所以把机器判据押在审计会话身上是错的设计，它跑不动时只能给 `UNKNOWN`。
 - **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`；`FAIL` 与 reviewer 的 `FAIL` 同规格自动打回实现者（带上审计报告全文，上限 2 次，`audit.bounces` 记账）。`set` 也收 `audit`，但写入方身份由插件判（只认 auditor 子会话或主 Agent），不接受调用方自称的 `by`/`byRole`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
-- **合并闸顺序**（`mergeWorkspace`，判定收敛在纯函数 `decideRelease`）：`REVIEW_REQUIRED` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → 人工级高危 / 敏感 WARN → `APPROVAL_REQUIRED`（转 `APPROVING`）→ `USER_DRIFT` → 冲突检查 → 合并。
+- **合并闸顺序**（`mergeWorkspace`，判定收敛在纯函数 `decideRelease`）：`REVIEW_REQUIRED` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → 人工级高危 / 敏感 WARN → `APPROVAL_REQUIRED`（转 `APPROVING`）→ `USER_DRIFT` → 冲突检查 → 合并。**审校/审计不过时直接返回，不再跑判据**：判据要起 git、要读规则，跑在已经注定被拒的单上只会把 `REVIEW_REQUIRED` 遮成 `CONSTRAINT_FAILED`，让人以为是代码越界而不是没审校。纯函数内部顺序与这里一致。
   - `REVIEW_REQUIRED` / `AUDIT_FAILED` / `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED`：见 S4b 各条，语义未变。
-  - `APPROVAL_REQUIRED`（S4c）：审校/审计报告里出现人工级高危表格行，或判据 `WARN` 命中 `data-migration` / `secret-in-code` / `auth-weakened` 时，issue 转 `APPROVING`、不落地；人看过 `code_merge` 回执里的风险表后带 `approve=true` 重试才合，账本记 `approved:{by,at}`。`APPROVING` 是粘滞的——状态停在那里的单，报告里不再有高危也要 `approve=true`。
+  - `APPROVAL_REQUIRED`（S4c）：审校/审计报告里出现人工级高危表格行，或判据 `WARN` 命中 `data-migration` / `secret-in-code` / `auth-weakened` 时，issue 转 `APPROVING`、不落地；人看过 `code_merge` 回执里的风险表后带 `approve=true` 重试才合，账本记 `approved:{by,role,at}`。**判的是台账里的报告**：审校/审计结算时插件把报告全文写进 `issue.review.report` / `issue.audit.report`（去首尾空行，超 8000 字截断标注），闸读它，不信调用方临时传入的文本。`APPROVING` 是粘滞的——状态停在那里的单，报告里不再有高危也要 `approve=true`。`approve` 的「谁」由插件判（只认根会话/主 Agent），不接受入参自称（见 §6.7.2）。单停在 `APPROVING` 时也被 `pendingMerges` 列出，回执标「APPROVING（待人工放行）」——否则等人点头的单等于从待办里消失。
   - 判据 `FAIL` 被拒时账本记 `gate:{code,verdict,at}`，心跳 `risk` 行据此报「判据FAIL #id」，判据跑了不再等于没跑。
   - `AUDIT_FAILED`：`issue.audit?.verdict === 'FAIL'`。这是人工否决权，`skipAudit` 也绕不过——它只开判据闸的门。
   - `CONSTRAINT_FAILED`：`loadConstraints(主仓)` 取规则后对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes, constraints })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。`WARN` 放行，但报告并入合并回执。**规则只从合并目标读**，副本里的 `docs/constraints.md` 改不动本次判定，只多出一条 `constraint-rules-modified` 告警。
   - `CONSTRAINT_UNVERIFIED`：`verdict === 'UNKNOWN'`（`git diff` 跑不动，或基分支解析不出——此时不退 `HEAD`，空 diff 会静默 PASS）且没传 `skipAudit`。**判不了 ≠ 通过**，静默放行等于闸门不存在，所以这里拒并给出口：人工确认后 `skipAudit=true`（账本记 `auditSkip.reason='requested'`）。
+  - 判据拒绝时若单原本停在 `APPROVING`，一并退回 `REVIEW` 并在回执里说明：否则「修好判据再合」会被粘滞判断再拦一次，而回执看不出为什么。`approving` 字段保留原样，放了什么行仍可查。
 
 #### 6.7.2 放行判定纯函数（S4c）
 
@@ -390,7 +391,7 @@ deliver(result)           → void     结果落台账（报告 + VERDICT 行 + 
 
 - **人工级高危**：`highSeverityFindings(report)` 只认**行首表格行**的第一列，归一化后等于 `高` / `严重` / `high`；正文散文里出现「高危」不误触，`VERDICT:` 行不参与（那是规则 4 的事）。
 - **敏感性 WARN**：`INPUT_SENSITIVE = ['data-migration', 'secret-in-code', 'auth-weakened']`。这三类即使判据只给 `WARN` 也必须人点头——「记账不阻断」对密钥与权限不成立。
-- **`approve` 的出口**：拒绝回执带 `APPROVAL_REQUIRED` 与风险表；确认后 `code_merge id=N approve=true`（可选 `by` 记确认人，默认 `main`）重试。放行成功账本记 `approved:{by,at}`。
+- **`approve` 的出口**：拒绝回执带 `APPROVAL_REQUIRED` 与风险表；确认后 `code_merge id=N approve=true` 重试。**`approve` 的身份由插件判**（`approvalIdentityOf`：与 review/audit 同一套会话标记 + 宿主会话头），只认根会话/主 Agent；实现者或子会话传 `approve=true` 被拒 `APPROVAL_IDENTITY_UNKNOWN`——放行是否决权的反面，能自己盖章就等于没有闸。工具不再收 `by`，入参里的 `by` 一律忽略。放行成功账本记 `approved:{by,role,at}`，`by` 是判出来的会话 id。
 - **心跳接判据**：`heartbeat` 的 `risk` 行新增 `APPROVING #id`（等人点头）与 `判据FAIL #id`（`issue.gate.verdict === 'FAIL'` 且未终态）两类，仍是一行、整块 ≤10 行。
 - **写域从哪来**：`submit` 时从 `folders` 派生 `write_scope`（`<folder>/**`），显式声明优先；存量单没有 `write_scope` 时越界判据跳过并记 warning，不因缺字段误判 FAIL。
 

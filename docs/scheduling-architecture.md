@@ -298,9 +298,11 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 | `dsh` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `cli` | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ |
 
-`cli` 的工具/技能/记忆由被拉起的那个 Agent 自己说了算，桥不冒充；没有宿主级沙箱，也没有持久会话——四项如实写 false。
+`cli` 的工具/技能/记忆由被拉起的那个 Agent 自己说了算，桥不冒充；没有宿主级沙箱，也没有持久会话——四项如实写 false。`cli` 的活进程表是**模块级单例**：`childId` 按 issue 唯一，跨实例共用同一 `childId` 由调用方保证（执行器实例自己把 `handle` 传回 adapter，不靠全局表）。
 
-**归一化产出**：`normalizeOutcome(raw)` 把两路产出压成 `{ status: 'ok'|'fail'|'unknown', report, verdict?, exitCode?, artifacts?, usage? }`。`status` 只在有确证时给 ok/fail（调用方明确、停止原因是 error、或确实拿回非空报告），只有 `exitCode` 之类零碎证据时给 `unknown`——判不了 ≠ 通过。
+**归一化产出**：`normalizeOutcome(raw)` 把两路产出压成 `{ status: 'ok'|'fail'|'unknown', report, verdict?, exitCode?, artifacts?, usage? }`。只有**明确收敛**才算 ok：`stopReason` 属于 `completed`/`exit`/`done` 且报告非空。被中断/中止/超时/被杀即使留了半截 stdout 也是 fail（报告照留，方便人看）。其余——没有 `stopReason`、只有 `exitCode`、`stopReason` 不认识——一律 `unknown`：判不了 ≠ 通过。
+
+**终态缓存**：`wait(handle)` 对已结束的会话必须**立即**返回，绝不挂起。`dsh` 侧保留最近 50 条终态（超出淘汰，淘汰过的 id 再 `wait` 只回 `unknown`），同一 `childId` 上的多个 `wait()` 在 end 到达时全部结算；`cli` 侧把终态挂在 `start` 返回的 `handle` 上，进程退出后同一个 handle 再 `wait` 直接命中。`lib/executor.js` 的 `emitEnd` 先喂 adapter 再跑 `endHandlers`，所以在回调里紧接着 `wait()` 也拿得到。
 
 **派单前校验**：`checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。本单只做库层，S6 才在派单层接线。
 

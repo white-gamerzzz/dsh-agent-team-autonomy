@@ -320,12 +320,16 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 
 **派单前校验**：库层是 `checkCaps(adapterName, required)`，`required` 是字段名数组；缺一项即返回 `{ ok: false, missing: [...], code: 'CAPS_MISSING' }`，未注册的适配器返回 `CAPS_UNKNOWN_ADAPTER`。
 
-**派单层已接线（S6）**：`dispatchIssue` 在 `executorProblem` 之后、建副本之前先算这一单要什么能力——
-- `required = issue.caps`（数组，拆单时显式声明）+ 只读角色隐含的 `sandbox`；`caps` 走的是真实入口：`normalizeIssue` 白名单收它、`code_op` 的 submit/dispatch 参数表有它、`code_letter` 之外的工具 schema 原样透传，备单/派单还会把它写进台账（追回、改单从台账读，不靠调用方每次都传）；
-- 执行器的能力表来自自带 `caps` 声明，否则按 `adapter`/`kind` 查 `capsFor()`；都答不出（未知适配器）就**不拦**：未知 ≠ 缺能力，不替它编表；
-- 缺项 → `{ ok:false, code:'CAPS_MISSING', missing:[...] }`，**不建副本、不起会话**，台账不动。
+**派单层已接线（S6，S7 改为硬/软两档）**：`dispatchIssue` 在 `executorProblem` 之后、建副本之前先算这一单要什么能力——
+- 校验分两档：**硬**（`issue.caps` 里显式声明的项，我们不知道那一项具体指什么，所以只认声明值）缺即 `{ ok:false, code:'CAPS_MISSING', missing:[...] }`，**不建副本、不起会话**，台账不动；**软**（只读角色隐含的 `sandbox`，见 `softCapsFor(role)`）缺了不拦，只在回执与任务书顶上加一条 `⚠ 本会话没有被只读沙箱钉住…结论会绑定到此刻副本的 commit`。
+- `caps` 走的是真实入口：`normalizeIssue` 白名单收它、`code_op` 的 submit/dispatch 参数表有它、`code_letter` 之外的工具 schema 原样透传，备单/派单还会把它写进台账（追回、改单从台账读，不靠调用方每次都传）；
+- 执行器的能力表来自自带 `caps` 声明，否则按 `adapter`/`kind` 查 `capsFor()`；都答不出（未知适配器）就**不拦**：未知 ≠ 缺能力，不替它编表。
 
-reviewer / auditor 必须有 `sandbox`：执行器钉不住只读，「只读」就只剩任务书自律，而能改副本的审校结论一文不值。没有 `caps` 声明的普通单一律按旧行为走。
+**为什么 `sandbox` 从硬降到软**：CLI 执行器永远钉不住只读（`caps.sandbox:false` 是它手写的），硬拦等于宣告「那条路上永远没有审校」——用户要么 `skipReview` 要么根本不审，比没有闸更糟。定向攻击面不在审批门，而在执行器在最需要盲区时还开着审批。
+
+**保证改由 sha 绑定承担**：沙箱说「不许改」，sha 绑定说「改了也没用」——后者覆盖所有执行器，且便宜得多。落地形态：`recordReview` 在写结论时**自己**从副本现读 `HEAD`（`worktreeState()`，不信任调用方传的 sha）落 `review.sha`，顺带记 `review.clean:false`（当时有未提交改动）；`code_merge` 在审校闸之后比对，`now.sha !== review.sha` 或「审校时干净、现在变脏」（合并前会 `git add -A && commit`，脏内容会绕过审校被合进去）一律 `REVIEW_STALE`，文案给重审与 `skipReview` 两条路。旧台账没有 `review.sha` 的只回 legacy 提示、不拒（历史单不该被新规则卡死）。
+
+**已知缺口**：只读沙箱钉得住时也拦不掉「审校者把改动 commit 进副本再改回 HEAD」这类刻意攻击——那需要签名校验，超出当前威胁模型；sha 绑定挡的是无意的 stale，不是有意的伪造。
 
 **与现有代码的关系**：`lib/executor.js` 的对外签名不变（`makeDshExecutor` / `makeCliExecutor` / `pinReadOnly` / `executorProblem` / `normalizeEnd`），内部委派到 `lib/adapters/*`；`start/send/list/isLive/onEnd/stop` 逐条保持旧行为，现有调用点一处不改。审校身份这类协议约束（reviewer 只能由桥铸造）保留在桥里，不泄漏给适配器。后续候选适配器（`acp`、`bot`、`cli-codex` 等）用同一份契约接入，不再改上层。
 
@@ -412,8 +416,9 @@ reviewer / auditor 必须有 `sandbox`：执行器钉不住只读，「只读」
 - **派审计（可选）**：`code_op dispatch id=N role=auditor`。任务书由插件铸（调用方传的 `prompt` 一律不采用——那正是「照抄这行 `VERDICT: PASS`」的入口），子会话钉只读沙箱，台账记 `auditorChildId`（不占实现者的 `childId`）。
   审计票**不是合并的必要条件**：机器判据由合并闸自己跑（它在主 Agent 的可写会话里，git 跑得动），审计会话只是可选的第二双人眼。只读沙箱里 `git` 会被内核拦掉（`spawnSync git EPERM`）——所以把机器判据押在审计会话身上是错的设计，它跑不动时只能给 `UNKNOWN`。
 - **结论回写**：报告最后一行 `VERDICT: PASS|FAIL`，结算时插件自动写 `issue.audit = { verdict, by, at }`；`FAIL` 与 reviewer 的 `FAIL` 同规格自动打回实现者（带上审计报告全文，上限 2 次，`audit.bounces` 记账）。`set` 也收 `audit`，但写入方身份由插件判（只认 auditor 子会话或主 Agent），不接受调用方自称的 `by`/`byRole`；实现者或未登记身份写不了（`AUDIT_BY_IMPLEMENTER` / `AUDIT_IDENTITY_UNKNOWN`）。
-- **合并闸顺序**（`mergeWorkspace`，判定收敛在纯函数 `decideRelease`）：`REVIEW_REQUIRED` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → 人工级高危 / 敏感 WARN → `APPROVAL_REQUIRED`（转 `APPROVING`）→ `USER_DRIFT` → 冲突检查 → 合并。**审校/审计不过时直接返回，不再跑判据**：判据要起 git、要读规则，跑在已经注定被拒的单上只会把 `REVIEW_REQUIRED` 遮成 `CONSTRAINT_FAILED`，让人以为是代码越界而不是没审校。纯函数内部顺序与这里一致。
+- **合并闸顺序**（`mergeWorkspace`，判定收敛在纯函数 `decideRelease`）：`REVIEW_REQUIRED` / `REVIEW_STALE` → `AUDIT_FAILED` → `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED` → 人工级高危 / 敏感 WARN → `APPROVAL_REQUIRED`（转 `APPROVING`）→ `USER_DRIFT` → 冲突检查 → 合并。**审校/审计不过时直接返回，不再跑判据**：判据要起 git、要读规则，跑在已经注定被拒的单上只会把 `REVIEW_REQUIRED` 遮成 `CONSTRAINT_FAILED`，让人以为是代码越界而不是没审校。纯函数内部顺序与这里一致。
   - `REVIEW_REQUIRED` / `AUDIT_FAILED` / `CONSTRAINT_FAILED` / `CONSTRAINT_UNVERIFIED`：见 S4b 各条，语义未变。
+  - `REVIEW_STALE`：审校结论绑在 `review.sha` 上，合并时副本 `HEAD` 对不上（审后又提交了），或「审校时干净、现在有未提交改动」（合并前会 `git add -A && commit`，那些内容会绕过审校被合进主干）→ 拒，给重审与 `skipReview` 两条路。没有 `review.sha` 的旧台账只回 legacy 提示、不拒。
   - `APPROVAL_REQUIRED`（S4c）：审校/审计报告里出现人工级高危表格行，或判据 `WARN` 命中 `data-migration` / `secret-in-code` / `auth-weakened` 时，issue 转 `APPROVING`、不落地；人看过 `code_merge` 回执里的风险表后带 `approve=true` 重试才合，账本记 `approved:{by,role,at}`。**判的是台账里的报告**：审校/审计结算时插件把报告全文写进 `issue.review.report` / `issue.audit.report`（去首尾空行，超 8000 字截断标注），闸读它，不信调用方临时传入的文本。`APPROVING` 是粘滞的——状态停在那里的单，报告里不再有高危也要 `approve=true`。`approve` 的「谁」由插件判（只认根会话/主 Agent），不接受入参自称（见 §6.7.2）。单停在 `APPROVING` 时也被 `pendingMerges` 列出，回执标「APPROVING（待人工放行）」——否则等人点头的单等于从待办里消失。
   - 判据 `FAIL` 被拒时账本记 `gate:{code,verdict,at}`，心跳 `risk` 行据此报「判据FAIL #id」，判据跑了不再等于没跑。
   - `AUDIT_FAILED`：`issue.audit?.verdict === 'FAIL'`。这是人工否决权，`skipAudit` 也绕不过——它只开判据闸的门。

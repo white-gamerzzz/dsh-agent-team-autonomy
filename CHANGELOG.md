@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- 审校结论绑定 commit（`review.sha`）+ 只读能力从硬闸降为软着陆（用户「方案 B + sha 绑定」）。
+  - `lib/studio-dispatch.js`：新增 `worktreeState(worktree)` → `{sha, clean, dirty[]}`（`git --no-optional-locks rev-parse HEAD` + `git status --porcelain -uall`，非 git/不存在返 `null`）。`recordReview` **自己**去副本现读 HEAD 落 `review.sha`，不采信调用方传的值；审校时副本有未提交改动再记 `review.clean:false`。
+  - 合并闸新增 `REVIEW_STALE`（排在 `REVIEW_REQUIRED` 之后、`AUDIT_FAILED` 之前）：副本 HEAD 与 `review.sha` 不符（审后又提交），或「审校时干净、现在有未提交改动」（合并前会 `git add -A && commit`，脏内容会绕过审校进主干）即拒，文案给重审与 `skipReview` 两条路。没有 `review.sha` 的旧台账按 legacy 放行并提示，不拒。
+  - 能力校验分两档：**硬**=`issue.caps` 显式声明项（缺即 `CAPS_MISSING`，不建副本不起会话）；**软**=`softCapsFor(role)` 的只读隐含 `sandbox`（缺了照派，回执与任务书顶部注明「本会话没被只读钉住、结论绑 sha」）。原因：CLI 执行器永远钉不住只读，硬拦等于宣告那条路上永远没有审校，只能 `skipReview`——比软着陆更糟。真正的保证改由 sha 绑定承担（沙箱管「不许改」，sha 管「改了也没用」，后者覆盖所有执行器）。
 - S6：信件层 + 信使角色卡 + 派单前能力校验。
   - `lib/studio-letters.js`：工作区级信箱 `<root>/.code-studio/letters/letters.jsonl`，一行一封，**只追加**。`sendLetter` / `readLetters`（倒序，可按 `to`/`since` 滤，坏行跳过计 `bad`）/ `replyLetter`（追加 `re:原id` 的回信；原信 `state=replied` 由读路径派生，不再读-改-写整文件，因此不吞并发来信、不删坏行；找不到原信回 `LETTER_NOT_FOUND`）。`lettersRoot()` 把信箱钉在主工作区：子会话在 `.code-studio/worktrees/issue-N` 里投信也落到主仓信箱，副本清掉信还在。正文去首尾空行、超 4000 字符按码点截断；IO 失败返回 `{ok:false,code,reason}` 不抛。
   - `lib/studio-roles.js`：新增 `ROLE_CARDS.messenger`（职责四条、禁则五条、上下文/工具最小集，明确没有 shell / 写文件 / 派单权）。`heartbeat` 的角色本就是参数，信使也写得进自己的 `state.md`。

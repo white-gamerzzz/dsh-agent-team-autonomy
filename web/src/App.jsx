@@ -10,6 +10,7 @@ import { Switch } from '@heroui/react/switch';
 import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
 import { useHostModal } from './hostModal.js';
+import { parseInline, parseReport } from './report.js';
 import hostModalCss from '../host-modal.css?inline';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
@@ -813,19 +814,32 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
   );
 }
 
-/* 报告四段标签上色/加粗。只动标签那一截，正文与段落顺序原样（不引 markdown 渲染库）。 */
-function reportBody(text) {
-  const lines = String(text ?? '').split('\n');
-  const out = [];
-  lines.forEach((line, i) => {
-    const m = line.match(/^(\s*)(问题|做法|验证|遗留)[：:]/);
-    if (m) {
-      out.push(<span key={`l${i}`} className="rlab">{line.slice(0, m[0].length)}</span>);
-      out.push(line.slice(m[0].length));
-    } else out.push(line);
-    if (i < lines.length - 1) out.push('\n');
-  });
-  return out;
+/** 行内片段数组 → React 节点，`code:true` 的包 <code>。 */
+function Parts({ parts }) {
+  return parts.map((p, i) => (p.code ? <code key={i}>{p.text}</code> : <React.Fragment key={i}>{p.text}</React.Fragment>));
+}
+
+function Block({ block }) {
+  if (block.kind === 'table') {
+    // 列数取表头与所有行的最大值：行比表头宽时补空表头而不是丢格子。
+    const cols = Math.max(block.head.length, ...block.rows.map((r) => r.length));
+    const head = Array.from({ length: cols }, (_, i) => block.head[i] ?? '');
+    return (
+      <div className="rtabwrap">
+        <table className="rtab">
+          <thead><tr>{head.map((c, i) => <th key={i}><Parts parts={parseInline(c)} /></th>)}</tr></thead>
+          <tbody>
+            {block.rows.map((row, r) => (
+              <tr key={r}>{head.map((_, c) => <td key={c}><Parts parts={parseInline(row[c] || '')} /></td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (block.kind === 'code') return <pre className="rcode">{block.text}</pre>;
+  if (block.kind === 'list') return <ul className="rlist">{block.items.map((it, i) => <li key={i}><Parts parts={it} /></li>)}</ul>;
+  return <p className="rp"><Parts parts={block.parts} /></p>;
 }
 
 function Report({ issue }) {
@@ -848,7 +862,22 @@ function Report({ issue }) {
           {issue.body}
         </div>
       )}
-      <div className="body">{reportBody(issue.report || (statusOf(issue) === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'))}</div>
+      {issue.report
+        ? (() => {
+            const parsed = parseReport(issue.report);
+            return (
+              <div className="rbody">
+                {parsed.title && <div className="rttl">{parsed.title}</div>}
+                {parsed.sections.map((s, i) => (
+                  <section className="rsec" key={i}>
+                    {s.heading && <h3 className="rsech">{s.heading}</h3>}
+                    {s.blocks.map((b, j) => <Block block={b} key={j} />)}
+                  </section>
+                ))}
+              </div>
+            );
+          })()
+        : <div className="body">{statusOf(issue) === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'}</div>}
     </div>
   );
 }

@@ -845,6 +845,8 @@ function Block({ block }) {
 function Report({ issue }) {
   if (!issue) return <div className="report empty">选一个 issue 看报告</div>;
   const fold = issue.folders || [];
+  /* 报告里引用了仓库查不到的 commit ⇒ 这份报告本身不可信，先摆出来再让人读正文。 */
+  const ghosts = [...(issue.reportUnverified || []), ...(issue.reviewUnverified || [])];
   return (
     <div className="report">
       <div className="meta">
@@ -852,6 +854,9 @@ function Report({ issue }) {
         {fold.length > 0 && <span className="chip sm">{fold.join(', ')}</span>}
         <TagList tags={issue.tags} />
       </div>
+      {ghosts.length > 0 && (
+        <div className="ghostwarn">⚠ 报告引用了不存在的提交：{ghosts.join(', ')}</div>
+      )}
       {issue.prUrl && /^https?:\/\//.test(issue.prUrl) && <a className="prlink" href={issue.prUrl} target="_blank" rel="noreferrer">{issue.prUrl}</a>}
       {issue.changedFiles && issue.changedFiles.length > 0 && (
         <div className="files">{issue.changedFiles.map((f) => <code key={String(f)}>{String(f)}</code>)}</div>

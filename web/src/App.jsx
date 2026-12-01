@@ -179,7 +179,7 @@ function GraphSvg({ boxRef, issues }) {
     const ris = g.issues;
     const ry = topPad + ((H - topPad * 2) / repos.length) * (i + 0.5);
     edges.push(line(rootX + 12, rootY, regX - 9, ry));
-    const running = ris.some((x) => x.status === 'RUNNING');
+    const running = ris.some((x) => statusOf(x) === 'RUNNING');
     circles.push(<circle key={'r' + g.name} cx={regX} cy={ry} r={9} className={'node reg' + (running ? ' run' : '')} />);
     texts.push(<text key={'rt' + g.name} x={regX} y={ry - 16} className="nlabel" textAnchor="middle">{g.name}</text>);
     texts.push(<text key={'rs' + g.name} x={regX} y={ry + 22} className="nsub" textAnchor="middle">{ris.length + ' 个 issue'}</text>);
@@ -187,7 +187,7 @@ function GraphSvg({ boxRef, issues }) {
     ris.forEach((it, k) => {
       const iy = ris.length === 1 ? ry : ry - span / 2 + (span / (ris.length - 1)) * k;
       edges.push(line(regX + 9, ry, issX - 6, iy));
-      circles.push(<circle key={'i' + it.id} cx={issX} cy={iy} r={5.5} className={'node iss ' + tagOf(it.status)} />);
+      circles.push(<circle key={'i' + it.id} cx={issX} cy={iy} r={5.5} className={'node iss ' + tagOf(statusOf(it))} />);
       texts.push(<text key={'it' + it.id} x={issX - 12.5} y={iy + 3.5} className="nlabel" textAnchor="end">{'#' + it.id}</text>);
     });
   });
@@ -403,7 +403,7 @@ export default function App({ boot }) {
               {!groups.length && <div className="empty">还没有 issue（备单后出现在这里）</div>}
               {groups.map((g) => {
                 const key = g.orphan ? '\u0000orphan' : g.name;
-                const running = g.issues.some((i) => i.status === 'RUNNING');
+                const running = g.issues.some((i) => statusOf(i) === 'RUNNING');
                 const open = key in expanded ? !!expanded[key] : running;
                 return (
                   <div key={key}>
@@ -598,7 +598,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   });
   const metaOf = (its) => {
     const n = its.length;
-    const c = (s) => its.filter((i) => i.status === s).length;
+    const c = (s) => its.filter((i) => statusOf(i) === s).length;
     let m = n + ' 单';
     if (c('RUNNING')) m += ' · 进行' + c('RUNNING');
     if (c('REVIEW')) m += ' · 待合' + c('REVIEW');
@@ -608,7 +608,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   };
   /* 仓库状态灯：按最需要关注的单子定色 running > review > failed > done > idle */
   const stOf = (its) => {
-    const c = (s) => its.filter((i) => i.status === s).length;
+    const c = (s) => its.filter((i) => statusOf(i) === s).length;
     if (c('RUNNING')) return 'running';
     if (c('REVIEW')) return 'review';
     if (c('FAILED')) return 'failed';
@@ -649,7 +649,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
           const selected = g.repos.some((r) => r.dir === selRepo);
           const open = g.key in expanded ? !!expanded[g.key] : selected;
           const groupIssues = g.repos.flatMap((r) => issues.filter((i) => i.__dir === r.dir));
-          const running = groupIssues.filter((i) => i.status === 'RUNNING').length;
+          const running = groupIssues.filter((i) => statusOf(i) === 'RUNNING').length;
           return (
             <section className="wsgroup" key={g.key}>
               <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')}

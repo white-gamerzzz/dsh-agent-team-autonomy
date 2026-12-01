@@ -153,6 +153,27 @@
 
 ---
 
+## S7b 子会话进度上报 + 心跳（心跳的前置）
+
+**为什么**：现在只有「结算才算一条记录」，而结算消息是软的——主管换会话、宿主重启、子会话卡住，都会让台账永远停在 `RUNNING` 且无人知道它跑到哪。心跳若没有进度来源，只能报「还 RUNNING」，等于没报。
+
+**做什么**
+1. `issue.progress = [{ at, text }]`，追加式，保留最近 20 条（`lib/studio-store.js` 落盘、`lib/studio-intake.js` 归一化）。
+2. `code_op set id=N progress="..."` 只追加，不覆盖 `report`/`status` 等任何其它字段（`lib/ops.js:144` 参数表加一项，走独立分支）。
+3. 任务书写死三个里程碑必须上报（只写进 worker/实现者任务书，reviewer/auditor 不写，避免污染）：
+   - 开工：打算改哪些文件、走哪条路径
+   - 第一个 commit：sha + 一句话
+   - 进 REVIEW 前：自查结果 + 已知遗留
+4. 心跳读 `progress` 尾部与 `status`，产出 ≤10 行报告；`progress` 为空且 `RUNNING` 超阈值 → 报「疑似卡住」。
+
+**验收**
+- 派一单，`progress` 至少 3 条且按时间递增；主动不发 `progress` 的单子心跳能报「无进度」。
+- `set progress` 不影响同一次调用之外的任何字段（专门断言 `report`/`status`/`review` 不变）。
+
+**回滚**：不写入 `progress` 即退化到现状；心跳忽略该字段。
+
+---
+
 ## 风险与对策
 
 | 风险 | 对策 |

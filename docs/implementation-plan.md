@@ -126,7 +126,7 @@
 
 **验收**
 - 两个项目各派一单并发运行，A 的 knowledge 不出现在 B 的 prompt。
-- 心跳到点产出 ≤10 行报告；消费方是 `code_state`（末尾一行「最近一条心跳」）与主管轮换注入，**信使不直接读心跳**（它只读自己的 `messenger/state.md`，心跳由主管转述）。
+- 心跳到点产出 ≤10 行报告；**当前唯一的消费方是 `code_state`**（末尾一行「最近一条心跳」）。主管轮换注入要等 S3 主管常驻会话落地时接（角色锚点那边走的是 `roles/director/state.md`，与 `messenger/state.json` 还没接上）。**信使不直接读心跳**（它只读自己的 `messenger/state.md`，心跳由主管转述）。
 - 空闲期（无状态迁移）不出报告，只更新心跳时间戳。
 
 **回滚**：`heartbeatMs: 0` 关定时器（显式；undefined/非数字仍取默认 2h，负数按 0 并 warn）。
@@ -161,7 +161,7 @@ risk 1：#30 无进度超 30m
 | 2 | `review.sha` ≠ 副本 HEAD | 合并前就会被 `REVIEW_STALE` 挡，提前让人知道 |
 | 3 | `APPROVING` 超 1h 无人处置 | 自动化拿不准、等人拍板超时 |
 | 4 | 约束判据 `FAIL` 未豁免 | 越界改动已经落盘 |
-| 5 | `capsWarnings` 非空 | 审校会话没被钉住，结论可信度降级 |
+| 5 | `capsWarnings` 非空（只对在飞单：`RUNNING`/`REVIEW`/`APPROVING`） | 审校会话没被钉住，结论可信度降级；DONE/FAILED 再报就是永久噪声 |
 
 **存放**：`messenger/state.json` 的 `heartbeats: [{at, repo, text}]`，保留最近 20 条；主管轮换时取最新一条注入。**不进** `knowledge.json`——心跳是流水不是经验。
 

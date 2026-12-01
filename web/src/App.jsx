@@ -821,13 +821,16 @@ function Parts({ parts }) {
 
 function Block({ block }) {
   if (block.kind === 'table') {
+    // 列数取表头与所有行的最大值：行比表头宽时补空表头而不是丢格子。
+    const cols = Math.max(block.head.length, ...block.rows.map((r) => r.length));
+    const head = Array.from({ length: cols }, (_, i) => block.head[i] ?? '');
     return (
       <div className="rtabwrap">
         <table className="rtab">
-          <thead><tr>{block.head.map((c, i) => <th key={i}><Parts parts={parseInline(c)} /></th>)}</tr></thead>
+          <thead><tr>{head.map((c, i) => <th key={i}><Parts parts={parseInline(c)} /></th>)}</tr></thead>
           <tbody>
             {block.rows.map((row, r) => (
-              <tr key={r}>{block.head.map((_, c) => <td key={c}><Parts parts={parseInline(row[c] || '')} /></td>)}</tr>
+              <tr key={r}>{head.map((_, c) => <td key={c}><Parts parts={parseInline(row[c] || '')} /></td>)}</tr>
             ))}
           </tbody>
         </table>

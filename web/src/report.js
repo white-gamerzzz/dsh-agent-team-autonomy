@@ -32,7 +32,23 @@ const isTableRow = (line) => line.trim().startsWith('|') && line.trim().length >
 const isTableSeparator = (line) => /^\|[\s:|-]+\|?$/.test(line.trim());
 const isListRow = (line) => /^(?:[-*+]|\d+[.)])\s+/.test(line.trim());
 
-const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+/* 切单元格：反引号内的 `|` 与转义的 `\|` 都不是列分隔符 —— 否则 `` `${ts}|${issue}` `` 这种
+   行内 code 会被拆成多格，而表格又按表头列数渲染，多出来的格子就静默丢了正文。 */
+const cellsOf = (line) => {
+  const s = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const out = [];
+  let cell = '';
+  let inCode = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '`') { inCode = !inCode; cell += ch; continue; }
+    if (ch === '\\' && s[i + 1] === '|') { cell += '|'; i += 1; continue; }
+    if (ch === '|' && !inCode) { out.push(cell.trim()); cell = ''; continue; }
+    cell += ch;
+  }
+  out.push(cell.trim());
+  return out;
+};
 
 /** 行内代码 → 片段数组，渲染端拼 <code>。 */
 export function parseInline(text) {

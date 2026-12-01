@@ -87,4 +87,15 @@ assert.deepEqual(parseReport('   \n\n'), { title: '', sections: [] });
   assert.match(r.sections[0].blocks[0].parts[0].text, /^S7c 已完成/);
 }
 
+// 10) 行内 code 里的 `|` 不拆列；行宽于表头时补列而不是丢格子
+{
+  const r = parseReport('## 发现\n\n| 严重度 | 发现 |\n| --- | --- |\n| 中 | 键是 `${ts}|${issue}|${text}`，旧口径 |\n| 低 | `action=list\\|check` |\n');
+  const t = r.sections[0].blocks[0];
+  assert.equal(t.head.length, 2);
+  // 每个数据行仍然只有 2 格：竖线在行内 code / 转义里，不算分隔符
+  for (const row of t.rows) assert.equal(row.length, 2, `row should stay 2 cells, got ${JSON.stringify(row)}`);
+  assert.match(t.rows[0][1], /\$\{ts\}\|\$\{issue\}\|\$\{text\}/);
+  assert.match(t.rows[1][1], /action=list\|check/);
+}
+
 console.log('report.test: OK');

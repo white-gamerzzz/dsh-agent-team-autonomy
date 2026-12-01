@@ -183,7 +183,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 lib/                    index.js(注册) dispatch.js executor.js ops.js runner.js packet.js session-roles.js
                         studio-store.js studio-memory.js studio-dispatch.js studio-watch.js
                         studio-github.js studio-pr.js studio-intake.js studio-route.js
-                        studio-workspace.js studio-rules.js studio-repo.js studio-web.js studio-theme.js
+                        studio-workspace.js studio-rules.js studio-repo.js studio-web.js studio-theme.js mcp.js
 skills/agent-team-autonomy/ SKILL.md（操作手册，bundled 扫描自动进技能目录）
 ```
 
@@ -230,6 +230,34 @@ onEnd(handler) -> unsubscribe          // 要结算就必须有
 插件配置里给 `executor: { command: 'claude', args: ['-p'] }` 就整条切到 CLI 执行器（结束事件改由子进程退出喂），不给仍是 DSH 子 Agent。
 
 换执行器不影响 region / issue / 副本 / 待合并区那一整套流程。
+
+### MCP：给外部 CLI 用（`lib/mcp.js`）
+
+不开 DSH 宿主，也能让 Claude Desktop / codex 之类支持 MCP 的客户端直接操作工作室。零依赖，一个本地进程：
+
+```bash
+node lib/mcp.js --root /abs/path/to/repo     # 省略 --root 用 cwd；自测：node lib/mcp.js
+```
+
+- 形态：stdin/stdout NDJSON JSON-RPC（MCP stdio 传输），**不监听端口、不联网**，调试输出只走 stderr。
+- `tools/list` 由 `lib/ops.js` 的 `OPS` 表自动生成（一个 op 一个工具，17 个），`tools/call` 只是转给同一份操作表 —— 不存在第二份工具定义。
+- `work` 取 `args.work`，没给就用 `--root`；工具异常一律回 `isError:true`，不会把 stdio 流搞挂。
+- 资源：`code-studio://skill`（本包的 SKILL.md）与 `code-studio://role/<role>`（角色卡）。SKILL.md 与角色卡按插件自身位置解析，与 `--root` 无关。
+
+```bash
+# Claude Code
+claude mcp add code-studio -- node /abs/path/dsh-agent-team-autonomy/lib/mcp.js --root /abs/path/to/repo
+```
+
+```toml
+# codex: ~/.codex/config.toml
+[mcp_servers.code-studio]
+command = "node"
+args = ["C:/abs/path/dsh-agent-team-autonomy/lib/mcp.js", "--root", "C:/abs/path/to/repo"]
+```
+
+`dispatch` / `pr` / `watch` 这类要宿主的 op 在无宿主进程里会拿到失败回包（`isError:true`，说明缺哪个能力），不会静默成功。
+
 
 ## 复用说明（ponytail）
 

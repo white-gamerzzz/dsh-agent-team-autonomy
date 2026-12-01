@@ -10,6 +10,7 @@ import { Switch } from '@heroui/react/switch';
 import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
 import { useHostModal } from './hostModal.js';
+import { parseInline, parseReport } from './report.js';
 import hostModalCss from '../host-modal.css?inline';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
@@ -794,6 +795,31 @@ function GithubSettings({ repoDir, repoName, gh, act, onClose }) {
   );
 }
 
+/** 行内片段数组 → React 节点，`code:true` 的包 <code>。 */
+function Parts({ parts }) {
+  return parts.map((p, i) => (p.code ? <code key={i}>{p.text}</code> : <React.Fragment key={i}>{p.text}</React.Fragment>));
+}
+
+function Block({ block }) {
+  if (block.kind === 'table') {
+    return (
+      <div className="rtabwrap">
+        <table className="rtab">
+          <thead><tr>{block.head.map((c, i) => <th key={i}><Parts parts={parseInline(c)} /></th>)}</tr></thead>
+          <tbody>
+            {block.rows.map((row, r) => (
+              <tr key={r}>{block.head.map((_, c) => <td key={c}><Parts parts={parseInline(row[c] || '')} /></td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (block.kind === 'code') return <pre className="rcode">{block.text}</pre>;
+  if (block.kind === 'list') return <ul className="rlist">{block.items.map((it, i) => <li key={i}><Parts parts={it} /></li>)}</ul>;
+  return <p className="rp"><Parts parts={block.parts} /></p>;
+}
+
 function Report({ issue }) {
   if (!issue) return <div className="report empty">选一个 issue 看报告</div>;
   const fold = issue.folders || [];
@@ -808,7 +834,22 @@ function Report({ issue }) {
       {issue.changedFiles && issue.changedFiles.length > 0 && (
         <div className="files">{issue.changedFiles.map((f) => <code key={String(f)}>{String(f)}</code>)}</div>
       )}
-      <div className="body">{issue.report || (issue.status === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告')}</div>
+      {issue.report
+        ? (() => {
+            const parsed = parseReport(issue.report);
+            return (
+              <div className="rbody">
+                {parsed.title && <div className="rttl">{parsed.title}</div>}
+                {parsed.sections.map((s, i) => (
+                  <section className="rsec" key={i}>
+                    {s.heading && <h3 className="rsech">{s.heading}</h3>}
+                    {s.blocks.map((b, j) => <Block block={b} key={j} />)}
+                  </section>
+                ))}
+              </div>
+            );
+          })()
+        : <div className="body">{issue.status === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'}</div>}
     </div>
   );
 }

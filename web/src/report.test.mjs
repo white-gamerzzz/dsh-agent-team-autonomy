@@ -98,4 +98,15 @@ assert.deepEqual(parseReport('   \n\n'), { title: '', sections: [] });
   assert.match(t.rows[1][1], /action=list\|check/);
 }
 
+// 11) 行真的比表头宽 → 解析保留所有格，渲染按 max 列数补齐（App.jsx Block 的算式）
+{
+  const r = parseReport('## 表\n| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n');
+  const t = r.sections[0].blocks[0];
+  assert.deepEqual(t.rows[0], ['1', '2', '3']);
+  const cols = Math.max(t.head.length, ...t.rows.map((x) => x.length));
+  assert.equal(cols, 3, 'render must widen to the widest row, not truncate to head');
+  const cells = Array.from({ length: cols }, (_, c) => t.rows[0][c] ?? '');
+  assert.deepEqual(cells, ['1', '2', '3']);
+}
+
 console.log('report.test: OK');

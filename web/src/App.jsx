@@ -31,6 +31,25 @@ const tagOf = (s) => (s === 'DONE' ? 'done'
   : (s === 'FAILED' || s === 'BLOCKED' || s === 'CANCELLED') ? 'fail'
   : (s === 'RUNNING' || s === 'READY') ? 'run' : '');
 
+/* 状态口径唯一来源：台账有 status 就用它；派出去但还没回写 status（有 childId）算进行中；
+   其余（含空 status）算待派。列表行、统计卡、颜色、筛选全部走这两个函数。 */
+const statusOf = (it) => {
+  const s = it && it.status;
+  if (s && s !== 'PENDING') return s;
+  return it && it.childId ? 'RUNNING' : 'READY';
+};
+const statusLabel = (it) => {
+  const s = statusOf(it);
+  return s === 'READY' ? '待派' : s === 'RUNNING' ? '进行中' : s;
+};
+
+/* tag 只有一种样式：chip。空/非数组一律不渲染。 */
+function TagList({ tags }) {
+  const list = Array.isArray(tags) ? tags.filter(Boolean) : [];
+  if (!list.length) return null;
+  return list.map((t) => <span key={String(t)} className="chip sm">{String(t)}</span>);
+}
+
 /* 主题已交还宿主：颜色/深浅色全部走 studio.css 的 --dsw-alias 令牌 +
    main.jsx 的 syncTheme 跟随，不再有面板自绘背景/玻璃/渐变。 */
 
@@ -161,7 +180,7 @@ function GraphSvg({ boxRef, issues }) {
     const ris = g.issues;
     const ry = topPad + ((H - topPad * 2) / repos.length) * (i + 0.5);
     edges.push(line(rootX + 12, rootY, regX - 9, ry));
-    const running = ris.some((x) => x.status === 'RUNNING');
+    const running = ris.some((x) => statusOf(x) === 'RUNNING');
     circles.push(<circle key={'r' + g.name} cx={regX} cy={ry} r={9} className={'node reg' + (running ? ' run' : '')} />);
     texts.push(<text key={'rt' + g.name} x={regX} y={ry - 16} className="nlabel" textAnchor="middle">{g.name}</text>);
     texts.push(<text key={'rs' + g.name} x={regX} y={ry + 22} className="nsub" textAnchor="middle">{ris.length + ' 个 issue'}</text>);
@@ -169,7 +188,7 @@ function GraphSvg({ boxRef, issues }) {
     ris.forEach((it, k) => {
       const iy = ris.length === 1 ? ry : ry - span / 2 + (span / (ris.length - 1)) * k;
       edges.push(line(regX + 9, ry, issX - 6, iy));
-      circles.push(<circle key={'i' + it.id} cx={issX} cy={iy} r={5.5} className={'node iss ' + tagOf(it.status)} />);
+      circles.push(<circle key={'i' + it.id} cx={issX} cy={iy} r={5.5} className={'node iss ' + tagOf(statusOf(it))} />);
       texts.push(<text key={'it' + it.id} x={issX - 12.5} y={iy + 3.5} className="nlabel" textAnchor="end">{'#' + it.id}</text>);
     });
   });
@@ -293,11 +312,11 @@ export default function App({ boot }) {
   const pickFilter = (st) => setMonFilter((cur) => (cur === st ? null : st));
   const listIssues = monFilter ? monIssues.filter(MON_FILTERS[monFilter]) : monIssues;
 
-  const cRun = monIssues.filter((i) => i.status === 'RUNNING').length;
-  const cReview = monIssues.filter((i) => i.status === 'REVIEW').length;
-  const cDone = monIssues.filter((i) => i.status === 'DONE').length;
-  const cFail = monIssues.filter((i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status)).length;
-  const cQueue = monIssues.filter((i) => !i.status || i.status === 'READY' || i.status === 'PENDING').length;
+  const cRun = monIssues.filter((i) => statusOf(i) === 'RUNNING').length;
+  const cReview = monIssues.filter((i) => statusOf(i) === 'REVIEW').length;
+  const cDone = monIssues.filter((i) => statusOf(i) === 'DONE').length;
+  const cFail = monIssues.filter((i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(statusOf(i))).length;
+  const cQueue = monIssues.filter((i) => statusOf(i) === 'READY').length;
   const gh = (repo && snap && snap.githubByRepo && snap.githubByRepo[repo]) || (snap && snap.github) || {};
   const srcName = gh.enabled ? 'GitHub' : (snap && snap.watch && snap.watch.enabled ? '收件箱' : '本地');
 
@@ -385,7 +404,7 @@ export default function App({ boot }) {
               {!groups.length && <div className="empty">还没有 issue（备单后出现在这里）</div>}
               {groups.map((g) => {
                 const key = g.orphan ? '\u0000orphan' : g.name;
-                const running = g.issues.some((i) => i.status === 'RUNNING');
+                const running = g.issues.some((i) => statusOf(i) === 'RUNNING');
                 const open = key in expanded ? !!expanded[key] : running;
                 return (
                   <div key={key}>
@@ -402,11 +421,11 @@ export default function App({ boot }) {
                         {g.issues.map((it) => {
                           const id = String(it.id);
                           return (
-                            <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(it.status)} onClick={() => pickSel(id)}>
+                            <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(statusOf(it))} onClick={() => pickSel(id)}>
                               <span className="iav"><i>{'#' + id}</i></span>
                               <div className="imid">
                                 <div className="ittl">{it.title || it.body || '(untitled)'}</div>
-                                <div className="isub"><span className="ist">{it.status || '待派'}</span>{Array.isArray(it.tags) && it.tags.length > 0 && <span className="ireg">{'· ' + it.tags.join(',')}</span>}</div>
+                                <div className="isub"><span className="ist">{statusLabel(it)}</span><TagList tags={it.tags} /></div>
                               </div>
                             </div>
                           );
@@ -451,11 +470,11 @@ export default function App({ boot }) {
                   {listIssues.map((it) => {
                     const id = String(it.id);
                     return (
-                      <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(it.status)} onClick={() => pickSel(id)}>
+                      <div key={id} className={'issrow' + (id === sel ? ' sel' : '')} data-st={tagOf(statusOf(it))} onClick={() => pickSel(id)}>
                         <span className="iav"><i>{'#' + id}</i></span>
                         <div className="imid">
                           <div className="ittl">{it.title || it.body || '(untitled)'}</div>
-                          <div className="isub"><span className="ist">{it.status || '待派'}</span>{Array.isArray(it.tags) && it.tags.length > 0 && <span className="ireg">{'· ' + it.tags.join(',')}</span>}</div>
+                          <div className="isub"><span className="ist">{statusLabel(it)}</span><TagList tags={it.tags} /></div>
                         </div>
                       </div>
                     );
@@ -464,8 +483,8 @@ export default function App({ boot }) {
                 <div className="monreport">
                   <div className="secttl">报告
                     <span className="acts">
-                      <Button size="sm" color="success" isDisabled={!(selIssue && selIssue.status === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
-                      <Button size="sm" variant="flat" isDisabled={!(selIssue && selIssue.status === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
+                      <Button size="sm" color="success" isDisabled={!(selIssue && statusOf(selIssue) === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
+                      <Button size="sm" variant="flat" isDisabled={!(selIssue && statusOf(selIssue) === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
                     </span>
                   </div>
                   <Report issue={selIssue} />
@@ -475,8 +494,8 @@ export default function App({ boot }) {
               <>
                 <div className="secttl">报告
                   <span className="acts">
-                    <Button size="sm" color="success" isDisabled={!(selIssue && selIssue.status === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
-                    <Button size="sm" variant="flat" isDisabled={!(selIssue && selIssue.status === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
+                    <Button size="sm" color="success" isDisabled={!(selIssue && statusOf(selIssue) === 'REVIEW')} onPress={() => sel && act('merge', { id: sel, dir: selIssue.__dir })}>合并</Button>
+                    <Button size="sm" variant="flat" isDisabled={!(selIssue && statusOf(selIssue) === 'RUNNING')} onPress={() => sel && act('cancel', { id: sel, dir: selIssue.__dir })}>中止</Button>
                   </span>
                 </div>
                 <Report issue={selIssue} />
@@ -503,13 +522,13 @@ function Mc({ b, label, st, active, onPick }) {
     ><b>{b}</b><span>{label}</span></Card>
   );
 }
-/* 统计卡筛选口径与 cRun/cReview/cQueue/cDone/cFail 完全一致 */
+/* 统计卡筛选口径与 cRun/cReview/cQueue/cDone/cFail 完全一致：都走 statusOf */
 const MON_FILTERS = {
-  run: (i) => i.status === 'RUNNING',
-  review: (i) => i.status === 'REVIEW',
-  queue: (i) => !i.status || i.status === 'READY' || i.status === 'PENDING',
-  done: (i) => i.status === 'DONE',
-  fail: (i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(i.status),
+  run: (i) => statusOf(i) === 'RUNNING',
+  review: (i) => statusOf(i) === 'REVIEW',
+  queue: (i) => statusOf(i) === 'READY',
+  done: (i) => statusOf(i) === 'DONE',
+  fail: (i) => ['FAILED', 'BLOCKED', 'CANCELLED'].includes(statusOf(i)),
 };
 
 export function HostModalBackdrop(props) {
@@ -580,7 +599,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   });
   const metaOf = (its) => {
     const n = its.length;
-    const c = (s) => its.filter((i) => i.status === s).length;
+    const c = (s) => its.filter((i) => statusOf(i) === s).length;
     let m = n + ' 单';
     if (c('RUNNING')) m += ' · 进行' + c('RUNNING');
     if (c('REVIEW')) m += ' · 待合' + c('REVIEW');
@@ -590,7 +609,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
   };
   /* 仓库状态灯：按最需要关注的单子定色 running > review > failed > done > idle */
   const stOf = (its) => {
-    const c = (s) => its.filter((i) => i.status === s).length;
+    const c = (s) => its.filter((i) => statusOf(i) === s).length;
     if (c('RUNNING')) return 'running';
     if (c('REVIEW')) return 'review';
     if (c('FAILED')) return 'failed';
@@ -631,7 +650,7 @@ function ReposView({ repos, workspaces, dir, act, toast, issues, onOpen, selRepo
           const selected = g.repos.some((r) => r.dir === selRepo);
           const open = g.key in expanded ? !!expanded[g.key] : selected;
           const groupIssues = g.repos.flatMap((r) => issues.filter((i) => i.__dir === r.dir));
-          const running = groupIssues.filter((i) => i.status === 'RUNNING').length;
+          const running = groupIssues.filter((i) => statusOf(i) === 'RUNNING').length;
           return (
             <section className="wsgroup" key={g.key}>
               <div className={'tgroup-head wsgroup-head' + (open ? ' open' : '')}
@@ -828,11 +847,17 @@ function Report({ issue }) {
       <div className="meta">
         {issue.repoName && <span className="chip sm">仓库 · {issue.repoName}</span>}
         {fold.length > 0 && <span className="chip sm">{fold.join(', ')}</span>}
-        {Array.isArray(issue.tags) && issue.tags.length > 0 && <span className="chip sm">{issue.tags.join(', ')}</span>}
+        <TagList tags={issue.tags} />
       </div>
       {issue.prUrl && /^https?:\/\//.test(issue.prUrl) && <a className="prlink" href={issue.prUrl} target="_blank" rel="noreferrer">{issue.prUrl}</a>}
       {issue.changedFiles && issue.changedFiles.length > 0 && (
         <div className="files">{issue.changedFiles.map((f) => <code key={String(f)}>{String(f)}</code>)}</div>
+      )}
+      {issue.body && (
+        <div className="body">
+          <div className="rlab">正文</div>
+          {issue.body}
+        </div>
       )}
       {issue.report
         ? (() => {
@@ -849,7 +874,7 @@ function Report({ issue }) {
               </div>
             );
           })()
-        : <div className="body">{issue.status === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'}</div>}
+        : <div className="body">{statusOf(issue) === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'}</div>}
     </div>
   );
 }

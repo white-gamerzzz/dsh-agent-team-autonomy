@@ -842,6 +842,12 @@ function Report({ issue }) {
       {issue.changedFiles && issue.changedFiles.length > 0 && (
         <div className="files">{issue.changedFiles.map((f) => <code key={String(f)}>{String(f)}</code>)}</div>
       )}
+      {issue.body && (
+        <div className="body">
+          <div className="rlab">正文</div>
+          {issue.body}
+        </div>
+      )}
       <div className="body">{reportBody(issue.report || (statusOf(issue) === 'FAILED' ? ('失败：' + (issue.error || '')) : '还没有报告'))}</div>
     </div>
   );

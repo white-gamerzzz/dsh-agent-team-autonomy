@@ -189,6 +189,7 @@ html[data-embed],html[data-embed] body{background:transparent!important}
 .report .meta{display:flex;gap:6px;flex-wrap:wrap}
 .report .body{font-size:12.5px;line-height:1.82;white-space:pre-wrap;word-break:break-word;color:var(--text);
   background:transparent;border:0;border-radius:0;padding:0}
+.report .rlab{font-weight:650;color:var(--accent)}
 .report .prlink{font-size:11.5px;color:var(--accent);word-break:break-all;text-decoration:none}
 .report .prlink:hover{text-decoration:underline}
 .report .files{display:flex;flex-wrap:wrap;gap:5px}

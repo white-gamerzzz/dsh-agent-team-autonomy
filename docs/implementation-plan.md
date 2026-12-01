@@ -151,6 +151,35 @@
 
 **不做**：独立计划文档体系（lanes.json / PLAN.md 派生快照）、进度条组件、只读渲染器。
 
+### S7a-数据接口（形态无关，先定数据后定画法）
+
+主线/支线画成什么样由用户后续设计，**接口先定死形状**，前端只负责把数据画出来；换形态不用改后端。
+
+一次调用给三个档位全部数据（`code_op plan action=view`，只读）：
+
+```js
+{
+  lanes: [                       // 支线档位用
+    { id: 'main', title: '主线', open: 3, done: 12,
+      issues: [{ id, title, status, lane, ageH, lastProgress }] }
+  ],
+  stages: [                      // 主线档位用
+    { id: 'S7b', title: '子会话进度上报', state: 'doing', // todo|doing|done
+      issues: [{ id, title, status }] }
+  ],
+  tree: { rounds: [...], issues: [...] }   // 项目树档位用：现有生长树数据，不变
+}
+```
+
+- `lanes`：由 `issue.lane` 分组，未知 lane 归到 `main`；`lastProgress` 取 `issue.progress` 尾部一条。
+- `stages`：解析本文件（`docs/implementation-plan.md`）的 `## S\d+[a-z]?` 标题得 `id/title`；`state` 由关联单推——有关联单 `RUNNING/REVIEW/APPROVING` → `doing`，全部 `DONE` 且有单 → `done`，否则 `todo`。
+- 关联方式（按优先级）：`issue.stage` 字段 → 其次从 `issue.title` 开头抽 `S\d+[a-z]?`（如 "S7b 子会话进度上报…"）→ 都没有则不进任何阶段。
+- `tree` 原样返回现有生长树数据，`项目树` 档位行为不变。
+
+**验收**：`code_op plan action=view` 在本仓返回的 `stages` 含 S1…S7b 且 `S7b` 为 `doing`；`lanes` 的 open/done 数与台账一致；`tree.issues.length` 等于台账条数。
+
+**开工顺序**：先做接口（只读、无 UI），再做三档按钮与画布。
+
 ---
 
 ## S7b 子会话进度上报 + 心跳（心跳的前置）

@@ -174,6 +174,15 @@ messenger/
 
 报告里没有 `[经验]` 行 → 只写 memory，不动 knowledge。**不自动从报告里猜经验**（猜出来的都是噪音）。
 
+### 6.2 仓库维度（#33）
+
+多仓工作区共用一个 `.code-studio/`（`resolveMemoryRootDir` 向上找），不收窄的话 A 仓的活动与经验会灌进 B 仓的派单。口径：
+
+- **标识**：`repoIdentity(issue, dir)`（`lib/studio-repo.js`）——优先 `issue.repo`，否则仓库目录名；两者都没有返回 `[]`。写入与注入两侧共用它，同一 issue 算出的标识必须稳定。
+- **事件**：`appendEvent` 的 ev 可带可选 `repos: string[]`；写入方（worker 结算、watcher 派单注入、code_memory）统一传 `repoIdentity`。`readRecentEvents` / `queryEvents` 收 `{ repos }`，不传 = 不过滤（单仓行为零差异）；传了则按交集收窄，**事件 `repos` 为空 = 「通用」，仍命中**。
+- **知识**：`harvestAndStore` 调用点（settleIssue / index.js reviewer+auditor / tools.js 主管）都带 `repoIdentity`；`listKnowledge({ repos })` 的过滤实现为 `i.repos.length === 0 || intersects(...)`——`repos: []` 的旧条目与口述入库的经验按「通用」对任何 repo 注入，不能靠过滤静默清掉。
+- **注入**：`buildInjection(dir, { role, folders, repos })` 与 watcher 的 `rulesForRole(dir, role, issue)` 都传仓库标识；reviewer/auditor 本就不注入（#11），不受影响。
+
 ## 7. 读取链路
 
 **派单（`lib/studio-dispatch.js` 的 promptPrefix）分两段注入：**

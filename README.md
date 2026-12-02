@@ -61,10 +61,10 @@ code_op { op: "messenger", sessionId: "session-xxxx", text: "结论与证据" }
 
 ## 工作室：监听 → 派单 → 报告（多仓库）
 
-按工作区（会话绑的那个文件夹）独立监听，配置落在 `<repo>/.codewrite/watch.json`，不用填路径。
+按工作区（会话绑的那个文件夹）独立监听，配置落在 `<repo>/.coordinate/watch.json`，不用填路径。
 
 1. 会话绑到某个仓库文件夹后，`code_studio`（或 `/code-studio-watch on`）开启监听。
-2. 往 `<repo>/.codewrite/inbox/` 丢一个 `*.json`：`{ "id"?: "12", "title": "修登录", "body": "原文", "folders": ["src/auth"] }`
+2. 往 `<repo>/.coordinate/inbox/` 丢一个 `*.json`：`{ "id"?: "12", "title": "修登录", "body": "原文", "folders": ["src/auth"] }`
    —— 轮询器下一轮（默认 60s）把它变成 issue 并派单。folders 可省略，会从 body 里的路径自动抽。
 3. **持久子会话按 region 复用**：同一片文件夹的后续 issue 追回同一个子会话串行追加，换片才新建；
    在飞的 region 分组 ≤ 2，子会话不得再派 `tech-lead`。
@@ -87,7 +87,7 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 
 插件不带预设、不注册主 Agent——装上就能用，谁当主 Agent（或 Bot）都一样。打开工作室右侧栏页时，面板会让宿主幂等地建一次 `<ws>/.coordinate/` 骨架（`autoCreate` 关了也无副作用）。操作手册以技能形式随包分发：`skills/agent-team-autonomy/SKILL.md`（任何会话按任务自动命中，或 `/code-studio` 手动加载）。
 
-监听配置：`/code-studio-watch on|off|scan|interval <ms>`，或 `code_studio` 的 `watch` action。台账 `issues.json`/`regions.json`、监听配置 `watch.json`、收件目录 `inbox/`、GitHub 绑定 `github.json`/`github-token`、范例库 `kb/` **全部在 `<repo>/.coordinate/`**（旧 `.codewrite/` 里还在用的这几样会一次性搬过来，台账/记忆留作历史）。均为运行产物，建议进 `.gitignore`。
+监听配置：`/code-studio-watch on|off|scan|interval <ms>`，或 `code_studio` 的 `watch` action。台账 `issues.json`/`regions.json`、监听配置 `watch.json`、收件目录 `inbox/`、GitHub 绑定 `github.json`/`github-token`、范例库 `kb/` **全部在 `<repo>/.coordinate/`**（旧 `.coordinate/` 里还在用的这几样会一次性搬过来，台账/记忆留作历史）。均为运行产物，建议进 `.gitignore`。
 
 ### 建 PR（走本机 gh CLI，插件不留 key）
 
@@ -102,11 +102,11 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 
 ### GitHub 源（从 GitHub Issues 拉单）
 
-除了本地收件目录，也能直接绑一个 GitHub 仓库，把它的 open issues 当来源；配置落 `<repo>/.codewrite/github.json`。
+除了本地收件目录，也能直接绑一个 GitHub 仓库，把它的 open issues 当来源；配置落 `<repo>/.coordinate/github.json`。
 
 - 会话里 `/code-studio-watch github owner/repo`（也接受完整 GitHub URL）→ 开；`github off` → 关。
 - 私有仓库或想提额度：**手动存 PAT**。会话里 `/code-studio-watch token <pat>`，或在「工作室」页顶部的 **PAT** 一栏粘贴（password 输入框）点保存；`/code-studio-watch token off`（或点清除）删掉。
-- PAT 单独存 `<repo>/.codewrite/github-token`（纯文本，仅本机），**不进 `github.json`、不进版本库**；`github.json` 里只记 `enabled/repo/labels/assignee/intervalMs`，面板只显示「已存/未存」，永远读不到明文。
+- PAT 单独存 `<repo>/.coordinate/github-token`（纯文本，仅本机），**不进 `github.json`、不进版本库**；`github.json` 里只记 `enabled/repo/labels/assignee/intervalMs`，面板只显示「已存/未存」，永远读不到明文。
 - 也可在「工作室」页顶部的 **GitHub 源** 一栏填 `owner/repo` 点绑定。
 - 拉取规则：只要 `state=open`、排除 PR；issue 正文里写 `folders: src/a, src/b` 或出现像路径的 token，会自动抽成 region 的文件夹。
 - 轮询带 ETag（304 不重拉），默认 120s；`/code-studio-watch scan` 立即拉一次。
@@ -116,7 +116,7 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 
 ### 外置 Agent 写入接口（HTTP）
 
-除了让外部程序往 `<repo>/.codewrite/inbox/*.json` 丢文件，插件还在本机起了一个 HTTP 入口，程序化提交 issue：
+除了让外部程序往 `<repo>/.coordinate/inbox/*.json` 丢文件，插件还在本机起了一个 HTTP 入口，程序化提交 issue：
 
 ```
 POST http://127.0.0.1:<DSH 端口>/code-studio/intake
@@ -131,7 +131,7 @@ content-type: application/json
 → 200 { ok:true, id:"77", status:"READY", unrouted:false, dir, inbox, file }
 ```
 
-- 落盘走和 inbox 同一条路：规范化后写进该工作区的 `.codewrite/inbox/`，由该工作区 watcher 扫走派单（前提是 `/code-studio-watch on` 且工作区会话活着）。
+- 落盘走和 inbox 同一条路：规范化后写进该工作区的 `.coordinate/inbox/`，由该工作区 watcher 扫走派单（前提是 `/code-studio-watch on` 且工作区会话活着）。
 - 校验：非 POST→405；body 非 JSON→400；缺 id 且无 fallback 时会补一个。
 - 鉴权：若 host 的 `connection` 服务提供了 `requestRejection`，会先过它（浏览器来源的 CSRF 保护）；没有就靠本机回环地址。
 
@@ -158,7 +158,7 @@ content-type: application/json
   repos/<owner>__<repo>/         需要插件代为 clone 时才用
 ```
 
-> 旧版本的 `<repo>/.codewrite/issues.json` / `regions.json` 会被自动兼容读取（新位置为空时回退读旧的），新写入一律走 `.coordinate/`。`github.json`/`github-token`/`watch.json`/`inbox/`/`kb/` 这几样**还在用的**，第一次 `ensureWorkspaceDir` 时直接 rename 进 `.coordinate/`；`editor/`、`agents/`、`ledger/` 是历史，原地不动。
+> 旧的 `.codewrite/`、`.code-studio/` 已不再兼容：插件只认 `.coordinate/`，历史目录留原地不管。
 
 - **记忆按主管归**：除 `memory/workspace.md` 外，记忆都在 `memory/directors/<directorKey>/` 下——键是「这个仓库的主管」（Agent 模式取会话链的根会话 id），不是当前会话 id。所以主管换会话，记忆不断；不同仓库的主管也不会串。子 Agent 的记忆挂在主管名下，随它一起走。
 - **工作区规则**：用户口头提醒主管「以后别这样」时，主管用 `code_studio` 的 `rule` action 记下来，全 Agent / 指定角色 / 本会话 三种适用范围：
@@ -185,7 +185,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 
 ### 会话级 GitHub 源 + 快速换会话继承
 
-- **GitHub 源跟会话走，台账跟仓库走**：`/code-studio-watch github owner/repo`、`token <pat>` 现在写进 `sessions/<sid>/github.json` 与 `sessions/<sid>/github-token`（不再写工作区共享的 `.codewrite/github.json`）。同一工作区不同会话可各绑各的仓库/PAT，互不干扰。会话目录没有配置时回退读旧 `<workspace>/.codewrite/github.json`，老工作区免迁移。
+- **GitHub 源跟会话走，台账跟仓库走**：`/code-studio-watch github owner/repo`、`token <pat>` 现在写进 `sessions/<sid>/github.json` 与 `sessions/<sid>/github-token`（不再写工作区共享的 `.coordinate/github.json`）。同一工作区不同会话可各绑各的仓库/PAT，互不干扰。会话目录没有配置时回退读旧 `<workspace>/.coordinate/github.json`，老工作区免迁移。
 - **快速换会话、继承记忆与绑定**：面板顶部「新建会话并继承」按钮（或命令 `/code-studio-watch inherit <newSid> [fromSid]`）会新建一个**干净会话**（带 `code-editor` 预设直接进入工作室模式），然后用 `inheritFrom` 指针把它的记忆/规则/GitHub 源/PAT **指向**旧会话目录 —— **不复制任何文件**，只新建一条会话记录。
 - **在跑的任务一并接管**：继承时会把正在跑的子 Agent（`STUDIO_CHILDREN` 里归属旧会话的那些）重挂到新会话，它们结算后的记忆照常写进新会话（否则旧会话已只读、这些记忆会丢）。
 - **一份记忆只给一个可写会话**：一旦继承，旧会话自动标 `readonly`（只读不写），新会话可读可写。这样同一份会话记忆不会被两个会话同时写乱。取消继承：`/code-studio-watch unlink`（或直接删 `index.json` 里那条 `inheritFrom`）。
@@ -290,7 +290,7 @@ args = ["C:/abs/path/dsh-agent-team-autonomy/lib/mcp.js", "--root", "C:/abs/path
 
 ## 复用说明（ponytail）
 
-`dispatch.js` / `session-roles.js` 两份从 novel 插件逐字搬来，只改了状态目录前缀（`.codewrite/`）与工具名。不为一个常量复制整份模块，也不重造已有的编排逻辑。
+`dispatch.js` / `session-roles.js` 两份从 novel 插件逐字搬来，只改了状态目录前缀（`.coordinate/`）与工具名。不为一个常量复制整份模块，也不重造已有的编排逻辑。
 
 ## 与独立插件的边界
 
@@ -299,12 +299,12 @@ args = ["C:/abs/path/dsh-agent-team-autonomy/lib/mcp.js", "--root", "C:/abs/path
 ## 已知坑（踩过的）
 
 - **宿主加载插件的权威清单是 profile 的 `package.json`，不是 cordis.patch.yml**。改名（`dsh-plugin-code-studio` → `dsh-agent-team-autonomy`）时只改了 junction 与 patch.yml，profile `package.json` 的 `dependencies` 与 `dsh.bundles` 还写着旧名（指向已不存在的旧路径）→ 宿主按清单解析不到，整个插件被静默跳过：工具/命令/侧栏/webServer 全部消失，且 patch.yml 里补回 insert 块也没用。改插件包名必须同步三处：①junction/node_modules 目录名 ②profile `package.json` 的 `dependencies` + `dsh.bundles` ③profile `cordis.patch.yml` 的 insert `name`。
-- `saveGithubTo(dir, …)` 的 `dir` 是「放配置的目录」不是仓库根——对仓库绑定要用 `saveGithub(repoRoot, …)`，落盘 `<repoRoot>/.codewrite/github.json`；误把工作区根传进去会在工作区根散落一个 github.json，带偏面板的仓库列表。
+- `saveGithubTo(dir, …)` 的 `dir` 是「放配置的目录」不是仓库根——对仓库绑定要用 `saveGithub(repoRoot, …)`，落盘 `<repoRoot>/.coordinate/github.json`；误把工作区根传进去会在工作区根散落一个 github.json，带偏面板的仓库列表。
 - 宿主无插件热重载：改 `lib/`（尤其工具注册、cordis patch）必须完全退出 DSH 宿主进程再启动，刷新页面/关窗口不算。
 
 ## 仓库侧状态
 
-跑起来后仓库根会出现 `.coordinate/`：`issues.json`/`regions.json`（台账）、`github.json`/`github-token`（GitHub 绑定）、`watch.json`/`inbox/`（监听来源）、`kb/`（范例库）、`memory/`（主管锚点 + `live.json` 现场）、`directors/<directorKey>/`（记忆）、`sessions/<sid>/`（会话绑定）、`letters/`（信箱）。旧 `.codewrite/` 只剩历史（`agents/`、`editor/`、`ledger/` 与旧台账快照）。都是运行产物，建议进 `.gitignore`（本仓库已默认忽略）。
+跑起来后仓库根会出现 `.coordinate/`：`issues.json`/`regions.json`（台账）、`github.json`/`github-token`（GitHub 绑定）、`watch.json`/`inbox/`（监听来源）、`kb/`（范例库）、`memory/`（主管锚点 + `live.json` 现场）、`directors/<directorKey>/`（记忆）、`sessions/<sid>/`（会话绑定）、`letters/`（信箱）。升级前的老目录（`.coordinate/`、`.code-studio/`）不会再被读或写。都是运行产物，建议进 `.gitignore`（本仓库已默认忽略）。
 
 ## 许可
 

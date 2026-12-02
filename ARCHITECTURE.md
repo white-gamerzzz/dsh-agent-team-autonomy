@@ -4,7 +4,7 @@
 
 ## 为什么有这个目录
 
-旧版所有状态都塞在 `<仓库>/.codewrite/`，隐含假设「一个工作区就是一个仓库」。真实情况有两种：
+旧版所有状态都塞在 `<仓库>/.coordinate/`，隐含假设「一个工作区就是一个仓库」。真实情况有两种：
 
 1. 工作区**本身就是一个仓库**（最常见，比如 `default-workspace` 是某个项目的 clone）；
 2. 工作区是个**壳**，里面放了好几个仓库（比如 `D:\projects` 下有 `my-repo`、还有别的项目）。
@@ -14,7 +14,7 @@
 ## 两条铁律
 
 1. **`.coordinate/` 只放索引和记忆，不放代码、不重复仓库的工作状态。**
-   仓库的工作状态（issues / regions / worktree / inbox）仍在 `<仓库>/.codewrite/`，原样不动。
+   仓库的工作状态（issues / regions / worktree / inbox）仍在 `<仓库>/.coordinate/`，原样不动。
 2. **除 `memory/workspace.md` 外，所有记忆按会话隔离。**
    删掉一个会话目录 = 它的会话记忆、子Agent记忆、region记忆一起干净消失，不污染别的会话。
 
@@ -58,7 +58,7 @@
       "boundRepo": "someone/astrbot",
       "prRepo": "someone/astrbot",
       "prHeadOwner": "white-gamerzzz",
-      "stateDir": "D:/projects/my-repo/.codewrite",
+      "stateDir": "D:/projects/my-repo/.coordinate",
       "activeRegions": ["auth-api"],
       "updatedAt": "2026-11-15T01:12:00+08:00"
     }
@@ -77,7 +77,7 @@
   "boundRepo": "someone/astrbot",
   "prRepo": "someone/astrbot",
   "prHeadOwner": "white-gamerzzz",
-  "stateDir": "D:/projects/my-repo/.codewrite",
+  "stateDir": "D:/projects/my-repo/.coordinate",
   "children": { "cs-auth-api-xxxx": "region:auth-api" },
   "createdAt": "…", "updatedAt": "…"
 }
@@ -89,7 +89,7 @@
 
 | | 位置 | 作用域 |
 |---|---|---|
-| **台账** issues.json / regions.json | `<仓库>/.coordinate/`（旧 `.codewrite/` 只读兼容） | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
+| **台账** issues.json / regions.json | `<仓库>/.coordinate/` | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
 | **记忆** memory.md / agents/ / regions/ | `.coordinate/sessions/<sid>/` | **按会话隔离**（A 的经验不自动灌进 B） |
 | **工作区记忆** workspace.md | `.coordinate/memory/` | 跨会话共享（唯一共享的一层） |
 
@@ -224,13 +224,13 @@ PR 目的地独立于 issue 来源：
   ↓ 本地没有 → clone 到 .coordinate/repos/someone__astrbot/  (kind:"cloned")
   ↓ 写 sessions/<sid>/session.json + index.json.sessions[sid]
   ↓ 开轮询（只有绑了 GitHub 才自动跑）
-返回: 绑定成功，状态目录 = …/my-repo/.codewrite
+返回: 绑定成功，状态目录 = …/my-repo/.coordinate
 ```
 
 ## 兼容 & 迁移
 
-- 工作区本身就是单仓库的场景**行为完全不变**：`.coordinate/` 只是额外多一份索引+记忆，台账仍在 `.codewrite/`。
-- 旧路径 `<仓库>/.codewrite/editor/` 的记忆**保留只读兼容**（读回时旧路径也扫，新写入一律进 `.coordinate/sessions/<sid>/`）。
+- 工作区本身就是单仓库的场景**行为完全不变**：`.coordinate/` 只是额外多一份索引+记忆，台账也在 `.coordinate/`。
+- 工作区级记忆落在 `<仓库>/.coordinate/editor/`，会话记忆落在 `<仓库>/.coordinate/directors/<directorKey>/`。
 - `.coordinate/.gitignore` 默认忽略 `repos/` 与 token 类文件。
 
 ## 落地清单（已核对 lib 实现）
@@ -241,7 +241,7 @@ PR 目的地独立于 issue 来源：
 - [x] `code_studio` 工具加 `action:"rule"`（op=add/list/remove，带 scope/tags）。
 - [x] `code_role_heartbeat` 工具：写 `.coordinate/memory/roles/<role>/state.md`（delta/state/risk/next）并可选追加 `decisions.md`；`lib/preset.js` 在 system prompt 里注入主管锚点 + 台账摘要（`lib/studio-roles.js`）。
 - [x] `lib/studio-constraints.js` + `code_constraints` 工具：三层判据合并（内置 10 条 / `docs/constraints.md` / `rules.json` 派生），`collectDiff`/`checkDiff`/`formatReport` 纯函数，git 与文件失败一律降级 WARN。判据层已可调用（审校会话直接用）；合并闸自动接线在 S4b。
-- [x] 记忆四层迁到 `.coordinate`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
+- [x] 记忆四层迁到 `.coordinate`（`studio-memory.js` 扩展根路径 + 分层注入）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
 - [x] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
 - [x] `lib/executor.js` 对外签名不变，内部委派到 `lib/adapters/*`（`dsh` / `cli` 两个适配器、手写 caps 清单、`normalizeOutcome` / `checkCaps`）；派单层接线留到 S6。
 - [x] `ensureWatcher` 只在绑了 GitHub 时自动轮询。

@@ -105,7 +105,8 @@
 |---|---|---|
 | 主管身份与项目根 | `lib/studio-director.js` | `directorKeyOf(workspaceRoot, header, env)`：agent 模式取 `resolveMemoryRootSync` 的 rootSid，bot 模式取 `bot:<slug>`（`CS_DIRECTOR_MODE=bot`）；`studioRootOf` 同理，bot 模式读 `~/.dsh/code-studio/bindings.json` 的 `repo` |
 | 记忆按主管归 | `lib/studio-workspace.js` + `lib/studio-memory.js` | 目录从 `sessions/<sid>` 改为 `directors/<directorKey>`；旧目录首次访问自动 `renameSync` 搬过来，搬不动退回旧目录（不丢历史） |
-| 现场 | `lib/studio-live.js` | `<repo>/.code-studio/memory/live.json`，`{updatedAt,inFlight,awaitingMe,stuck}`；由 `deriveLive` 从台账派生，挂在 `lib/studio-store.js:saveIssues` 之后——台账唯一写口，所以派单/结算/失败/审校自动都算进去 |
+| 现场 | `lib/studio-live.js` | `<repo>/.code-studio/memory/live.json`，`{updatedAt,inFlight,awaitingMe,stuck,open}`；由 `deriveLive` 从台账派生，挂在 `lib/studio-store.js:saveIssues` 之后——台账唯一写口，所以派单/结算/失败/审校自动都算进去 |
+| 项目板 | `lib/studio-board.js` + `code_op op=claim` | `claimIssue(repoRoot,{id,by,expect})`：只写 `issue.owner`，不改状态、不起会话；`NOT_READY`/`ALREADY_CLAIMED`/`STALE`（CAS 用 `expect=updatedAt`）；`release=true` 放手。锚点里 `live.open` 的「没人接」行是它的入口——**分活靠板子，不靠点对点投递** |
 | 锚点注入 | `lib/preset.js` | 主管段的 `state.md` 后面追加 `liveSummaryText(...)`（≤6 行，空现场不追加） |
 | 跨会话投递 | `lib/studio-sessions.js` | `promptSession(ctx, sid, text, {mode:'queue'})` 走宿主 `sessions.prompt`；默认 `queue` 不打断；`steer` 需要显式传 |
 | 多项目清单 | `lib/studio-projects.js` | `~/.dsh/code-studio/projects.json`＝发现（授权工作区本身或其**一级**子仓）+ 覆盖（name/blurb/directorSessionId）；不含它仓库里任何东西 |

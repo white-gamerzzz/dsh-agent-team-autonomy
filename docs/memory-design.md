@@ -93,6 +93,26 @@
 
 ## 七、待核实
 
-1. `memoryDir` 的实际取法：桥的 `PersonaBotDetail.memoryDir` 与 `bots/<id>/memory/` 约定路径，在本地真实数据里择一。
+1. `memoryDir` 的实际取法：桥的 `PersonaBotDetail.memoryDir` 与 `bots/<id>/memory/` 约定路径，在本地真实数据里择一。（已定方向：bot 模式下走绑定表 `repo`，见第九节）
 2. 外部直写它的工作区后，它的 git「接受提交」边界怎么走——读 `packages/core` 的 memory service 确认该不该顺手 commit。
-3. `live.json` 的写入点：派单、结算、失败三处是否够（需要在 `lib/studio-dispatch.js` 与合并闸各挂一处）。
+3. ~~`live.json` 的写入点~~ 已定：挂在台账唯一写口（见第九节）。
+
+## 八、落地状态（Agent 版已完成）
+
+四件事全部落地，均**不依赖 sid 即身份、cwd 即项目**——Bot 适配只需要换掉 `directorKeyOf` 与 `studioRootOf` 两个函数的取值来源。
+
+| 能力 | 模块 | 关键点 |
+|---|---|---|
+| 主管身份与项目根 | `lib/studio-director.js` | `directorKeyOf(workspaceRoot, header, env)`：agent 模式取 `resolveMemoryRootSync` 的 rootSid，bot 模式取 `bot:<slug>`（`CS_DIRECTOR_MODE=bot`）；`studioRootOf` 同理，bot 模式读 `~/.dsh/code-studio/bindings.json` 的 `repo` |
+| 记忆按主管归 | `lib/studio-workspace.js` + `lib/studio-memory.js` | 目录从 `sessions/<sid>` 改为 `directors/<directorKey>`；旧目录首次访问自动 `renameSync` 搬过来，搬不动退回旧目录（不丢历史） |
+| 现场 | `lib/studio-live.js` | `<repo>/.code-studio/memory/live.json`，`{updatedAt,inFlight,awaitingMe,stuck}`；由 `deriveLive` 从台账派生，挂在 `lib/studio-store.js:saveIssues` 之后——台账唯一写口，所以派单/结算/失败/审校自动都算进去 |
+| 锚点注入 | `lib/preset.js` | 主管段的 `state.md` 后面追加 `liveSummaryText(...)`（≤6 行，空现场不追加） |
+| 跨会话投递 | `lib/studio-sessions.js` | `promptSession(ctx, sid, text, {mode:'queue'})` 走宿主 `sessions.prompt`；默认 `queue` 不打断；`steer` 需要显式传 |
+| 多项目清单 | `lib/studio-projects.js` | `~/.dsh/code-studio/projects.json`＝发现（授权工作区本身或其**一级**子仓）+ 覆盖（name/blurb/directorSessionId）；不含它仓库里任何东西 |
+| 信使 | `code_op op=messenger` | 不带 `text`＝汇总各项目现场；`work=<项目>` + `text=<话>`＝投给该项目主管会话；`dir=`/`childId=` 顺带登记 |
+
+已知边界：
+- `messenger` 的 `work` 是项目查询而不是目录，和其他 op 的 `work` 语义不同（实现里已不使用顶部算出的 `dir`）。
+- 没登记 `directorSessionId` 的项目投不了，只提示改用 `code_letter`（信件不依赖会话在不在）。
+- `live.json` 是派生缓存，读不到就当空现场，台账 `issues.json` 始终是权威。
+

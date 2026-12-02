@@ -66,6 +66,13 @@ description: 多子 Agent 团队与多项目并行开工的协调工具（agent-
 - 整个仓库必须串行时，开仓库级 `queue`（`code_studio` `{action:"set", queue:true}`，不带 id）；有在飞单时不接新单（REPO_QUEUED），关掉恢复默认并行分叉。
 - 派单前先 `code_state` 看台账：REVIEW 的等合并、RUNNING 的别再派、FAILED 的看报告归因。
 
+## 多项目（一个主管只管一个仓）
+
+- 记忆按**主管**归（`<repo>/.code-studio/memory/directors/<directorKey>/`），不按会话归——换会话不丢锚点、不丢做了什么。
+- 现场是派生的：`<repo>/.code-studio/memory/live.json` 里 `inFlight` / `awaitingMe` / `stuck` 由台账自动刷，别手改；`issues.json` 永远是权威。
+- 抬头看别人：`code_op {op:"messenger"}`（不带 text）汇总所有已登记项目的现场；`{op:"messenger", work:"<项目名>", text:"<话>"}` 投给该项目的主管会话（`queue` 模式，不打断对方）。
+- 登记项目：`{op:"messenger", dir:"<仓库路径>", title:"<项目名>", childId:"<主管会话 id>"}`。没登记主管会话的项目投不进去，只能 `code_letter` 留信。
+
 ## 失败归因纪律
 
 子会话报「工具缺陷 / 平台限制 / 绕不过去」时不要原样转述——先三问自查：原始错误码是什么？做过能推翻猜测的对照检查吗？插件有没有现成通道没用？答不上来退回补证据。绝不接受「新建 v2 文件绕开一次本可修复的失败」，绝不甩给用户手工改仓库文件。

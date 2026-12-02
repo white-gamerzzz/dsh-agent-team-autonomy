@@ -2,7 +2,7 @@
   "name": "dsh-agent-team-autonomy",
   "version": "0.2.0",
   "private": true,
-  "description": "代码工作室：子 Agent 团队的协调工具——issue 台账、git worktree 副本、结算回写、合并闸门；插件不派子 Agent，主 Agent 自己组织团队。",
+  "description": "多 Agent / 多仓库编排层：一个仓库一个项目主管（Agent 或 Bot），插件管台账、worktree 副本、机器门与独立审校、合并闸、主管记忆锚点、现场看板、跨会话投递。",
   "meta": {
     "title": "Agent Team Autonomy",
     "description": "把代码生产的质量控制从主观判断变成可计算流程：台账、副本隔离、漂移检查、独立审校。"
@@ -50,10 +50,12 @@
   "keywords": [
     "dsh",
     "dsh-plugin",
-    "code",
-    "studio",
     "orchestration",
-    "multi-agent"
+    "multi-agent",
+    "multi-repo",
+    "project-director",
+    "bot",
+    "code-studio"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.4 <5.0.0",

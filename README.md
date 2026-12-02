@@ -1,8 +1,16 @@
-# dsh-agent-team-autonomy · 代码总编工作室
+# dsh-agent-team-autonomy · 多项目主管编排
 
-参考 `dsh-plugin-novel`（小说总编工作室）与 SuperAgent 编排插件做的**代码生产**版本。
-技术总监不写代码，只输出工作流 + 派单给 6 类角色子 Agent；每张单走工作台账（`<ws>/.code-studio/issues.json`）、
-有 `write_scope` 文件硬边界、过「机器门 `code_check` + 独立审校」两道门。
+给 DeepSeek Harness 用的**多 Agent / 多仓库**编排层：一个仓库配一个项目主管（一个 Agent 会话，或一个 Bot），主管自己派子会话干活；插件给它那副骨架——台账、副本、闸门、记忆、现场、传话。
+
+## 现在的它是什么
+
+- **一仓一主管**：一个主管只管一个仓库项目，Agent 或 Bot 都一样；要管第二个仓就再起一个主管，不需要跨项目协调协议。
+- **一单一副本**：git worktree，主目录永远干净，改动在副本里，合并才回主干；冲突留现场派人解，不落地。
+- **两道门**：机器门（`code_check` + 判据引擎 `code_constraints`）与独立审校（只读沙箱子会话，报告末行 `VERDICT: PASS|FAIL`）。合并闸不看报告看现场，判据跑不动就拒，不静默放行。
+- **换会话不断线**：记忆按主管归（`directors/<directorKey>`），开工注入 `state.md` + `decisions.md` + 现场 `live.json`（在飞 / 等拍板 / 挂了 / 待开工）。
+- **多仓一眼看全**：`code_op messenger` 汇总各项目现场，也能把话投给某个主管的会话，对方做完用同一条路把结论投回来。
+
+> 早期它叫「代码总编工作室」：技术总监不写代码、按 6 类角色派单。现在派单收敛到「主管自己派子会话」，插件从派单器变成主管的工作台；文中残留的「6 类角色」「技术总监」是旧说法。
 
 ## 安装
 
@@ -14,20 +22,38 @@
       name: 'dsh-agent-team-autonomy'
 ```
 
-派出去的子 Agent 直接继承技术总监（当前会话）的模型与 reasoning effort；插件本身不再提供「角色 → 模型」指派页。
+派出去的子 Agent 直接继承主管（当前会话）的模型与 reasoning effort；插件本身不提供「角色 → 模型」指派页。
+
+## 多仓怎么用
+
+```bash
+# 一个工作区覆盖多个仓库（授权根目录，插件按一级子目录找 git 仓）
+code_op { op: "authorize", dir: "C:/Users/me/source/repos" }
+
+# 汇总所有项目现场（在飞 / 等拍板 / 挂了 / 待开工）
+code_op { op: "messenger" }
+
+# 给某个项目的主管会话投一句话（没绑会话就按需起一个，标题「主管 · <项目>」）
+code_op { op: "messenger", work: "my-repo", text: "先把 #7 修了" }
+
+# 回信：直投发起方的会话（直投不再附回信指令，避免两个会话互投）
+code_op { op: "messenger", sessionId: "session-xxxx", text: "结论与证据" }
+```
+
+主管会话可用 `code_op { op: "messenger", dir: "<仓库路径>", childId: "<会话 id>" }` 登记。
 
 ## 工具
 
 | 工具 | 用途 |
 |---|---|
 | `code_brief` | 组装实现任务上下文包（目标 + 相关文件摘录 + 契约 + 约束 + 验收） |
-| `code_check` | 自动机器门：按给定命令逐条跑，全过才 PASS（技术总监唯一跑命令的窄通道） |
+| `code_check` | 自动机器门：按给定命令逐条跑，全过才 PASS（主管跑命令的唯一窄通道） |
 | `code_state` | 账本视图：任务按状态分组，看下一步该派谁 |
 | `code_review` | 静态审校扫描：待办标记 / console.log / debugger / any / 空 catch / 超长函数 / 硬编码密钥 |
 | `code_constraints` | 审计判据引擎：三层判据（内置 11 条 + `docs/constraints.md` + `rules.json`）合并；`action=check` 跑 diff 出 `VERDICT: PASS\|FAIL\|WARN\|UNKNOWN`（跑不动/基分支解析不出就是 UNKNOWN，不静默放行）。判据规则在合并闸里只从**合并目标**读，副本内改规则只产生 `constraint-rules-modified` 告警 |
 | `code_map` | 依赖图：扫各包清单建内部依赖有向图、列外部依赖、找循环依赖 |
 | `code_kb` | 代码范例库：按语义（bge-m3 向量，退词法）沉淀/检索「写对了的代码」范例 |
-| `code_studio` | 工作室规格化操作入口：17 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权都在这 |
+| `code_studio` | 工作室规格化操作入口：18 个 op（submit/dispatch/pending/merge/mergeStatus/cancel/issues/set/repos/messenger/pr/autoMerge/publish/linkRemote/rule/watch/authorize/unauthorize），备单、合并、台账、监听、授权、传话都在这 |
 | `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套。合并三道关：`dispatch id=N role=reviewer`（语义审校，不过就拒 `REVIEW_REQUIRED`）、判据闸（合并闸自己在副本上跑 `checkDiff`，规则取自主仓：FAIL 拒 `CONSTRAINT_FAILED`，跑不动/无基线拒 `CONSTRAINT_UNVERIFIED`）、`dispatch id=N role=auditor`（可选的人工复核票，写了 FAIL 就是否决 `AUDIT_FAILED`）。`merge id=N skipReview=true skipAudit=true` 是显式留痕的旁路：`skipAudit` 只开判据闸的门，绕不过 `AUDIT_FAILED`。判定收敛在纯函数 `lib/studio-gate-policy.js` 的 `decideRelease`（读台账里审校/审计结算时落下的报告全文）：报告里有人工级高危（表格行首列为 `高`/`严重`/`high`）或判据 `WARN` 命中敏感类别（`data-migration`/`secret-in-code`/`auth-weakened`）时 issue 转 `APPROVING` 并拒 `APPROVAL_REQUIRED`，由主 Agent 确认后 `merge id=N approve=true` 重试（账本记 `approved:{by,role,at}`；放行身份由插件判，实现者/子会话调用被拒 `APPROVAL_IDENTITY_UNKNOWN`） |
 | `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
 | `code_role_heartbeat` | 主管锚点心跳：写 `roles/<role>/state.md`（delta/state/risk/next），可选追加 `decisions.md`；换会话后自动注入 |
@@ -121,25 +147,28 @@ content-type: application/json
   sessions/<sid>/session.json    单会话：绑了哪个仓库 / PR 目的地 / 状态目录
   sessions/<sid>/github.json     本会话绑的 GitHub 源（含 prRepo/prHeadOwner）
   sessions/<sid>/github-token    本会话 PAT（0600，不进版本库）
-  sessions/<sid>/memory.md       本会话记忆（只这个会话读）
-  sessions/<sid>/agents/<childId>.md   子 Agent 记忆（冷恢复用）
-  sessions/<sid>/regions/<slug>.md     某 region 再派单时的记忆
+  directors/<directorKey>/memory.md    主管记忆（换会话接着读）
+  directors/<directorKey>/state.md     主管自述：项目状态 / 下一步（开工注入）
+  directors/<directorKey>/decisions.md 拍过的板 + 为什么（防反复）
+  directors/<directorKey>/agents/<childId>.md  子 Agent 记忆（冷恢复用）
+  directors/<directorKey>/regions/<slug>.md    某 region 再派单时的记忆
   memory/workspace.md            工作区级记忆（所有会话共享）
+  memory/live.json               现场：在飞 / 等拍板 / 挂了 / 待开工（台账一写就刷新）
   memory/rules.json              工作区规则（可按角色过滤）
   repos/<owner>__<repo>/         需要插件代为 clone 时才用
 ```
 
 > 旧版本的 `<repo>/.codewrite/issues.json` / `regions.json` 会被自动兼容读取（新位置为空时回退读旧的），新写入一律走 `.code-studio/`。
 
-- **记忆按会话隔离**：除 `memory/workspace.md` 外，所有记忆都在 `sessions/<sid>/` 下，同一工作区的不同会话/子 Agent 不会串记忆。
-- **工作区规则**：用户口头提醒技术总监「以后别这样」时，总监用 `code_studio` 的 `rule` action 记下来，全 Agent / 指定角色 / 本会话 三种适用范围：
+- **记忆按主管归**：除 `memory/workspace.md` 外，记忆都在 `memory/directors/<directorKey>/` 下——键是「这个仓库的主管」（Agent 模式取会话链的根会话 id），不是当前会话 id。所以主管换会话，记忆不断；不同仓库的主管也不会串。子 Agent 的记忆挂在主管名下，随它一起走。
+- **工作区规则**：用户口头提醒主管「以后别这样」时，主管用 `code_studio` 的 `rule` action 记下来，全 Agent / 指定角色 / 本会话 三种适用范围：
 
 ```
 code_studio { action:"rule", op:"add", text:"跑测试前先 pnpm install", scope:"all" }
 code_studio { action:"rule", op:"add", text:"审校只看契约不看风格", scope:"reviewer,security" }
 code_studio { action:"rule", op:"list" }        // 看当前规则
 ```
-  规则存 `memory/rules.json`（≤200 字/条、同文去重、超 50 条滚动归档），派单时按子 Agent 角色自动拼进 prompt，前台会话按 `tech-lead` 注入。只跟某个会话有关、换项目就不成立的，走会话记忆（`scope:"session"`）；跟角色绑死的固有纪律写进 `presets/code-editor/roles/<role>.md`。
+  规则存 `memory/rules.json`（≤200 字/条、同文去重、超 50 条滚动归档），派单时按子 Agent 角色自动拼进 prompt，主管会话按 `director` 注入。只跟某个会话有关、换项目就不成立的，走会话记忆（`scope:"session"`）；跟角色绑死的固有纪律写进 `presets/code-editor/roles/<role>.md`。
 
 - **自动创建**：不必手动建 `.code-studio`。以下任一操作会自动在**工作区根（会话 cwd）**建好骨架：
   打开工作室面板（`/code-studio-watch init`）· `code_studio submit|dispatch` 派单 · `code_studio action:"rule" op:"add"` 写规则 · `/code-studio-watch on` 开监听 · 绑 GitHub 源。

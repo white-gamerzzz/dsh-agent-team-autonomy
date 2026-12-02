@@ -1,6 +1,6 @@
 /* 所有规则均限定在本地 body 或宿主专用 root；?inline 复用同一产物。 */
-:where(.code-studio-host-modal-root):not(body){pointer-events:none}
-:where(body,.code-studio-host-modal-root) {
+:where(.coordinate-host-modal-root):not(body){pointer-events:none}
+:where(body,.coordinate-host-modal-root) {
   .gh-gear{font-family:var(--px);font-size:15px;line-height:1;min-width:28px}
   .gh-modal-backdrop{
     display:flex;flex-direction:row;align-items:center;justify-content:center;

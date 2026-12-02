@@ -35,7 +35,7 @@
 
 ## 存储
 
-先文件（`.code-studio/` 下的 JSONL + 台账），后加 HTTP daemon。理由：跨机器只要共享盘，可审计可回放，零依赖。
+先文件（`.coordinate/` 下的 JSONL + 台账），后加 HTTP daemon。理由：跨机器只要共享盘，可审计可回放，零依赖。
 
 ## 不采用
 

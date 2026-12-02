@@ -5,7 +5,7 @@
 
 ## 1. 为什么要拆
 
-现在 `.code-studio/sessions/<sid>/memory.md` 存的是**结算报告截断成一行**，同时 `agents/*.md` 存同一份。结果是：
+现在 `.coordinate/sessions/<sid>/memory.md` 存的是**结算报告截断成一行**，同时 `agents/*.md` 存同一份。结果是：
 
 - 8 条记录全是「#9 完成…」「#11 审校…」的流水，读不出经验；
 - 同一条报告存两份；
@@ -52,7 +52,7 @@
 ## 5. 落盘结构
 
 ```
-.code-studio/
+.coordinate/
   memory/
     rules.json                     硬规则（现状，不动）
     knowledge.json                 知识条目（新增）
@@ -126,7 +126,7 @@
 
 子 Agent 的记忆按 role×repo 隔离已有方案；**信使不落在其中任何一个格子里**——它是唯一跨项目的常驻角色，而记忆层现有落盘锚点是「仓库」（repo-scoped）。给信使单独定锚：
 
-**锚点 = 工作区级，不是仓库级**。放 `<宿主工作区根>/.code-studio/messenger/`，与各项目仓库的 `.code-studio/` 平级。理由：信使服务所有项目，挂进任一仓库的记忆树，删/重建那个仓库就会弄丢信使状态。
+**锚点 = 工作区级，不是仓库级**。放 `<宿主工作区根>/.coordinate/messenger/`，与各项目仓库的 `.coordinate/` 平级。理由：信使服务所有项目，挂进任一仓库的记忆树，删/重建那个仓库就会弄丢信使状态。
 
 **信使记忆是「状态」不是「知识」**。它要记住的不是经验，是三样东西：
 
@@ -176,7 +176,7 @@ messenger/
 
 ### 6.2 仓库维度（#33）
 
-多仓工作区共用一个 `.code-studio/`（`resolveMemoryRootDir` 向上找），不收窄的话 A 仓的活动与经验会灌进 B 仓的派单。口径：
+多仓工作区共用一个 `.coordinate/`（`resolveMemoryRootDir` 向上找），不收窄的话 A 仓的活动与经验会灌进 B 仓的派单。口径：
 
 - **标识**：`repoIdentity(issue, dir)`（`lib/studio-repo.js`）——优先 `issue.repo`，否则仓库目录名；两者都没有返回 `[]`。写入与注入两侧共用它，同一 issue 算出的标识必须稳定。
 - **事件**：`appendEvent` 的 ev 可带可选 `repos: string[]`；写入方（worker 结算、watcher 派单注入、code_memory）统一传 `repoIdentity`。`readRecentEvents` / `queryEvents` 收 `{ repos }`，不传 = 不过滤（单仓行为零差异）；传了则按交集收窄，**事件 `repos` 为空 = 「通用」，仍命中**。
@@ -227,7 +227,7 @@ messenger/
 
 ## 9. 迁移
 
-1. 现有 `.code-studio/sessions/<sid>/memory.md` 8 条 → 转 `events/workspace.jsonl`（保留历史）。
+1. 现有 `.coordinate/sessions/<sid>/memory.md` 8 条 → 转 `events/workspace.jsonl`（保留历史）。
 2. 人工从中提炼 3~5 条进 `knowledge.json` 做初始值。
 3. 删 `agents/*.md`。
 4. `memory/workspace.md`（若存在）内容并入 knowledge 后删。

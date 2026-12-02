@@ -1,4 +1,4 @@
-# 工作区状态目录架构（`.code-studio`）
+# 工作区状态目录架构（`.coordinate`）
 
 > 状态：**已基本落地**（`lib/studio-workspace.js` / `studio-repo.js` / `studio-rules.js` 等；个别细节以 lib 实现为准）。设计与落地对照见文末「落地清单」。
 
@@ -13,7 +13,7 @@
 
 ## 两条铁律
 
-1. **`.code-studio/` 只放索引和记忆，不放代码、不重复仓库的工作状态。**
+1. **`.coordinate/` 只放索引和记忆，不放代码、不重复仓库的工作状态。**
    仓库的工作状态（issues / regions / worktree / inbox）仍在 `<仓库>/.codewrite/`，原样不动。
 2. **除 `memory/workspace.md` 外，所有记忆按会话隔离。**
    删掉一个会话目录 = 它的会话记忆、子Agent记忆、region记忆一起干净消失，不污染别的会话。
@@ -21,7 +21,7 @@
 ## 目录树
 
 ```
-<工作区根>/.code-studio/
+<工作区根>/.coordinate/
 ├── index.json                        ← 总账：本工作区有哪些仓库、哪些会话、各自指针
 ├── sessions/
 │   └── <sessionId>/                  ← 一个会话一个文件夹，自成一体
@@ -89,9 +89,9 @@
 
 | | 位置 | 作用域 |
 |---|---|---|
-| **台账** issues.json / regions.json | `<仓库>/.code-studio/`（旧 `.codewrite/` 只读兼容） | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
-| **记忆** memory.md / agents/ / regions/ | `.code-studio/sessions/<sid>/` | **按会话隔离**（A 的经验不自动灌进 B） |
-| **工作区记忆** workspace.md | `.code-studio/memory/` | 跨会话共享（唯一共享的一层） |
+| **台账** issues.json / regions.json | `<仓库>/.coordinate/`（旧 `.codewrite/` 只读兼容） | **按仓库共享**（两个会话绑同一仓库看到同一批 issue，不各记一份） |
+| **记忆** memory.md / agents/ / regions/ | `.coordinate/sessions/<sid>/` | **按会话隔离**（A 的经验不自动灌进 B） |
+| **工作区记忆** workspace.md | `.coordinate/memory/` | 跨会话共享（唯一共享的一层） |
 
 ## 四层记忆
 
@@ -102,7 +102,7 @@
 | 子Agent | `sessions/<sid>/agents/<childId>.md` | 该持久子会话结算时追加 | 该子会话冷恢复时注入 |
 | region | `sessions/<sid>/regions/<slug>__<region>.md` | 本会话该 region 的 issue 结算时追加 | 本会话该 region 再派单时注入 |
 
-读回统一走 `systemPrompt.section`：根从「会话 cwd」换成 `.code-studio/`，按层拼接、各取尾部 ≤40 行防撑爆（照旧用现有的滚动/归档机制）。
+读回统一走 `systemPrompt.section`：根从「会话 cwd」换成 `.coordinate/`，按层拼接、各取尾部 ≤40 行防撑爆（照旧用现有的滚动/归档机制）。
 
 ## 工作区规则（rules）—— 可运行时增改、按对象生效
 
@@ -110,7 +110,7 @@
 
 ### 存放与结构
 
-`<工作区根>/.code-studio/memory/rules.json`（结构化，便于按对象过滤；不塞进 workspace.md 那种纯文本）。
+`<工作区根>/.coordinate/memory/rules.json`（结构化，便于按对象过滤；不塞进 workspace.md 那种纯文本）。
 
 ```json
 {
@@ -192,7 +192,7 @@
 - 对每个候选仓库跑 `git remote -v`，把**每个** remote 的 URL `parseRepoSlug` 成 `owner/repo`，得到 slug 集合。
 - 绑定 `someone/astrbot` 时，slug 集合里命中即算（`origin` 是 fork、`upstream` 是上游，两者都认）。
 - 命中多个仓库（撞车）→ **报出来让用户选**，不自动挑。
-- 一个都没命中 → clone 到 `.code-studio/repos/<owner>__<repo>/`（`kind:"cloned"`）。
+- 一个都没命中 → clone 到 `.coordinate/repos/<owner>__<repo>/`（`kind:"cloned"`）。
 
 PR 目的地独立于 issue 来源：
 
@@ -221,7 +221,7 @@ PR 目的地独立于 issue 来源：
 ```
 用户: /code-studio-watch github someone/astrbot --pr someone/astrbot --head white-gamerzzz
   ↓ studio-repo 发现仓库（工作区本身 or 子目录扫描；按 remotes→slug 匹配，多义报错）
-  ↓ 本地没有 → clone 到 .code-studio/repos/someone__astrbot/  (kind:"cloned")
+  ↓ 本地没有 → clone 到 .coordinate/repos/someone__astrbot/  (kind:"cloned")
   ↓ 写 sessions/<sid>/session.json + index.json.sessions[sid]
   ↓ 开轮询（只有绑了 GitHub 才自动跑）
 返回: 绑定成功，状态目录 = …/my-repo/.codewrite
@@ -229,19 +229,19 @@ PR 目的地独立于 issue 来源：
 
 ## 兼容 & 迁移
 
-- 工作区本身就是单仓库的场景**行为完全不变**：`.code-studio/` 只是额外多一份索引+记忆，台账仍在 `.codewrite/`。
-- 旧路径 `<仓库>/.codewrite/editor/` 的记忆**保留只读兼容**（读回时旧路径也扫，新写入一律进 `.code-studio/sessions/<sid>/`）。
-- `.code-studio/.gitignore` 默认忽略 `repos/` 与 token 类文件。
+- 工作区本身就是单仓库的场景**行为完全不变**：`.coordinate/` 只是额外多一份索引+记忆，台账仍在 `.codewrite/`。
+- 旧路径 `<仓库>/.codewrite/editor/` 的记忆**保留只读兼容**（读回时旧路径也扫，新写入一律进 `.coordinate/sessions/<sid>/`）。
+- `.coordinate/.gitignore` 默认忽略 `repos/` 与 token 类文件。
 
 ## 落地清单（已核对 lib 实现）
 
-- [x] `lib/studio-workspace.js`：读写 `.code-studio/index.json` + `sessions/<sid>/session.json`，原子写。
+- [x] `lib/studio-workspace.js`：读写 `.coordinate/index.json` + `sessions/<sid>/session.json`，原子写。
 - [x] `lib/studio-repo.js`：发现仓库（本体/子目录）、`git remote -v` 收集所有 slug、按 slug 匹配、缺失 clone、解析 issue 归属、算 PR 目的地。
 - [x] `lib/studio-rules.js`：读写 `memory/rules.json`、`addRule/listRules/removeRule` 纯函数、`rulesForRole(rules, role)` 过滤、归一化+去重+超限归档。
 - [x] `code_studio` 工具加 `action:"rule"`（op=add/list/remove，带 scope/tags）。
-- [x] `code_role_heartbeat` 工具：写 `.code-studio/memory/roles/<role>/state.md`（delta/state/risk/next）并可选追加 `decisions.md`；`lib/preset.js` 在 system prompt 里注入主管锚点 + 台账摘要（`lib/studio-roles.js`）。
+- [x] `code_role_heartbeat` 工具：写 `.coordinate/memory/roles/<role>/state.md`（delta/state/risk/next）并可选追加 `decisions.md`；`lib/preset.js` 在 system prompt 里注入主管锚点 + 台账摘要（`lib/studio-roles.js`）。
 - [x] `lib/studio-constraints.js` + `code_constraints` 工具：三层判据合并（内置 10 条 / `docs/constraints.md` / `rules.json` 派生），`collectDiff`/`checkDiff`/`formatReport` 纯函数，git 与文件失败一律降级 WARN。判据层已可调用（审校会话直接用）；合并闸自动接线在 S4b。
-- [x] 记忆四层迁到 `.code-studio`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
+- [x] 记忆四层迁到 `.coordinate`（`studio-memory.js` 扩展根路径 + 分层注入；旧 `.codewrite/editor` 只读兼容）；规则段也在这里注入（按 `markOf` 的 role 过滤）。
 - [x] `dispatchIssue` 探 git → 非仓库就地改、不做 worktree。
 - [x] `lib/executor.js` 对外签名不变，内部委派到 `lib/adapters/*`（`dsh` / `cli` 两个适配器、手写 caps 清单、`normalizeOutcome` / `checkCaps`）；派单层接线留到 S6。
 - [x] `ensureWatcher` 只在绑了 GitHub 时自动轮询。

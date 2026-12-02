@@ -94,7 +94,7 @@ flowchart TD
 | `MERGEABLE` | 主管/合并闸 | → `DONE`（冲突 → `RUNNING`） |
 | `DONE` | 归档 | 写记忆/知识 |
 
-插件台账（`.code-studio/issues.json`）的状态白名单是 `READY` / `RUNNING` / `PLANNING` / `AUDITING` / `APPROVING` / `REVIEW` / `DONE` / `FAILED`（`lib/studio-store.js` 的 `STATUSES`）。其中插件**自己只写** `READY` / `RUNNING` / `REVIEW` / `DONE` / `FAILED`，以及 `APPROVING`（合并闸判人工级高危时写入，等人 `approve=true`）；`PLANNING` / `AUDITING` 是给规划者段（§4 上图）和外部执行器留的位置，当前无代码写入 —— 写进去也能被 `code_state` 照实列出来，不会从视图里消失。账本状态宽松（未知值不抛），谁合法由工具层校验；存量单不动。
+插件台账（`.coordinate/issues.json`）的状态白名单是 `READY` / `RUNNING` / `PLANNING` / `AUDITING` / `APPROVING` / `REVIEW` / `DONE` / `FAILED`（`lib/studio-store.js` 的 `STATUSES`）。其中插件**自己只写** `READY` / `RUNNING` / `REVIEW` / `DONE` / `FAILED`，以及 `APPROVING`（合并闸判人工级高危时写入，等人 `approve=true`）；`PLANNING` / `AUDITING` 是给规划者段（§4 上图）和外部执行器留的位置，当前无代码写入 —— 写进去也能被 `code_state` 照实列出来，不会从视图里消失。账本状态宽松（未知值不抛），谁合法由工具层校验；存量单不动。
 
 ## 5. 角色卡要点
 
@@ -161,7 +161,7 @@ flowchart TD
 
 **约束**：信件里不放代码、不放 diff、不放方案——那些走 issue 台账。信使永远只看摘要，这是它上下文不膨胀的原因。
 
-**落盘（S6 已实现，`lib/studio-letters.js`）**：`<工作区根>/.code-studio/letters/letters.jsonl`，一行一封，**只追加**。`lettersRoot()` 把路径钉在主工作区：子会话 cwd 是 `.code-studio/worktrees/issue-N`，在副本里投信也会上溯到主仓信箱——副本合并完就清掉，信不能跟着陪葬。回信同样是追加一行（`re` 指回原信），原信的 `state=replied` 由读路径派生（有行 `re===id` 即视为已回），所以**没有读-改-写**：不会吞并发来信，也不会把坏行顺手删掉。
+**落盘（S6 已实现，`lib/studio-letters.js`）**：`<工作区根>/.coordinate/letters/letters.jsonl`，一行一封，**只追加**。`lettersRoot()` 把路径钉在主工作区：子会话 cwd 是 `.coordinate/worktrees/issue-N`，在副本里投信也会上溯到主仓信箱——副本合并完就清掉，信不能跟着陪葬。回信同样是追加一行（`re` 指回原信），原信的 `state=replied` 由读路径派生（有行 `re===id` 即视为已回），所以**没有读-改-写**：不会吞并发来信，也不会把坏行顺手删掉。
 
 | 字段 | 说明 |
 |---|---|
@@ -214,7 +214,7 @@ flowchart TD
 | mode | 谁写 | 存哪 | 适用 |
 |---|---|---|---|
 | `own` | Bot 自己 | 自有本地文件 + git | Bot Harness 等自带记忆的宿主 |
-| `hosted` | 插件记忆层 | `.code-studio/memory/`（插件统一管生命周期/归档/git 由仓库本身承担） | Agent 会话等无自有记忆的宿主 |
+| `hosted` | 插件记忆层 | `.coordinate/memory/`（插件统一管生命周期/归档/git 由仓库本身承担） | Agent 会话等无自有记忆的宿主 |
 
 - 默认值按宿主能力探测，可按角色覆盖（信使要常驻记忆 → 至少 `messenger` 强制非 `session`；一次性实现者无所谓）。
 - `hosted` 模式下角色卡里「把要点记下来」的指令一律改写成调记忆工具，不写文件——否则两套记忆并存必然漂移。
@@ -255,7 +255,7 @@ flowchart TD
 **③ 记忆跟角色走，不跟会话走**。这是②能成立的前提：主管的持久状态不放在 `sessions/<sid>/`（会话一换就丢），放在**角色层**锚点：
 
 ```
-<repo>/.code-studio/memory/roles/director/
+<repo>/.coordinate/memory/roles/director/
   state.md        项目状态锚点：阶段、未决、风险（心跳自动更新）
   decisions.md    拆单判据历史（验收判据复用：同类任务不再重想）
 ```
@@ -400,7 +400,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 | `ci-or-hook-changed` | WARN | 改 CI、git hook、`package.json` 的 `scripts` | 记录并确认 |
 | `irreversible` | WARN | 新增行出现 `rm -rf` / `DROP TABLE` / `git reset --hard` / `--force` | 记录，确认回滚路径 |
 | `test-removed-idle` | WARN | 删掉 `*.test.*` / `demo()` 且没新增测试 | 记录 |
-| `constraint-rules-modified` | WARN（`fixed`） | diff 里出现 `docs/constraints.md` 或 `.code-studio/memory/rules.json` | 人工确认规则变更；**这条不能被项目层降级** |
+| `constraint-rules-modified` | WARN（`fixed`） | diff 里出现 `docs/constraints.md` 或 `.coordinate/memory/rules.json` | 人工确认规则变更；**这条不能被项目层降级** |
 
 实现见 `lib/studio-constraints.js` 的 `BUILTIN`，上表与常量逐条一致；判据集随插件版本演进，项目可在 `constraints.md` 追加同 `id` 覆盖默认 level/action（如把某条 FAIL 降为 WARN，需写明理由）。
 

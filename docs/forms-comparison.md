@@ -23,7 +23,7 @@
 | 冲突处理 | `merge --no-ff`，冲突回副本、`rebased=true` 重试 | 同目录同时写同一文件——**没有机制**，靠 `write_scopes` 自律 | 人之间的动作冲突，与 Agent 无关 |
 | 失败恢复 | 单条 issue 落 FAILED，不拖累别人 | 一个 subtask 失败不影响其他，父卡在任一成员失败时失败 | 恢复带 `--recovery continue\|compact\|new-session` |
 | 交付语义 | 写文件 + 结算报告 | 完成任务卡（`complete`），结果靠 board | Assignment 必须 `report_to_orchestrator`，纯文本 final 不算交付 |
-| 记忆归属 | 每仓 `.code-studio/memory/` | 无（板是临时的，跑完即散） | 每 Bot 一个 git 记忆仓（`SOUL.md`/`MEMORY.md` 冻结注入、5000/3000 字上限） |
+| 记忆归属 | 每仓 `.coordinate/memory/` | 无（板是临时的，跑完即散） | 每 Bot 一个 git 记忆仓（`SOUL.md`/`MEMORY.md` 冻结注入、5000/3000 字上限） |
 | 可观测 | 台账 + 面板 + 心跳 | 任务板 + 各会话 | Channel + 审计链（hash-chained SQLite） |
 | 成本 | 1× 会话历史 | ≈N× 会话历史 + 板同步开销 | 与 Agent 无关；模型成本随成员数线性增 |
 | 主要瓶颈 | 主管本人（它要先读、再派、再收） | 写域冲突与「你以为的并行其实是同目录乱写」 | 权限/审批摩擦 |

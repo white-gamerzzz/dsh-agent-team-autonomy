@@ -57,7 +57,7 @@ code_op { op: "messenger", sessionId: "session-xxxx", text: "结论与证据" }
 | `code_op` | 与 `code_studio` 同一契约的通用调用器：`{ op: 'run', name, args }`，外部 CLI Agent / HTTP 也走这套。合并三道关：`dispatch id=N role=reviewer`（语义审校，不过就拒 `REVIEW_REQUIRED`）、判据闸（合并闸自己在副本上跑 `checkDiff`，规则取自主仓：FAIL 拒 `CONSTRAINT_FAILED`，跑不动/无基线拒 `CONSTRAINT_UNVERIFIED`）、`dispatch id=N role=auditor`（可选的人工复核票，写了 FAIL 就是否决 `AUDIT_FAILED`）。`merge id=N skipReview=true skipAudit=true` 是显式留痕的旁路：`skipAudit` 只开判据闸的门，绕不过 `AUDIT_FAILED`。判定收敛在纯函数 `lib/studio-gate-policy.js` 的 `decideRelease`（读台账里审校/审计结算时落下的报告全文）：报告里有人工级高危（表格行首列为 `高`/`严重`/`high`）或判据 `WARN` 命中敏感类别（`data-migration`/`secret-in-code`/`auth-weakened`）时 issue 转 `APPROVING` 并拒 `APPROVAL_REQUIRED`，由主 Agent 确认后 `merge id=N approve=true` 重试（账本记 `approved:{by,role,at}`；放行身份由插件判，实现者/子会话调用被拒 `APPROVAL_IDENTITY_UNKNOWN`） |
 | `code_memory` | 工作室记忆索引：按 workspace/session/agent 层列记忆文件，只读 |
 | `code_role_heartbeat` | 主管锚点心跳：写 `roles/<role>/state.md`（delta/state/risk/next），可选追加 `decisions.md`；换会话后自动注入 |
-| `code_letter` | 信件层（S6）：`send` 投一封 / `inbox` 收件箱 / `reply` 回信，落 `<工作区>/.code-studio/letters/letters.jsonl`（只追加；从副本投递也写主仓信箱）。`from`/`by` 由插件按会话身份判，不收调用方填写；`to` 缺省 `director`，回信自动把原信置 `replied` |
+| `code_letter` | 信件层（S6）：`send` 投一封 / `inbox` 收件箱 / `reply` 回信，落 `<工作区>/.coordinate/letters/letters.jsonl`（只追加；从副本投递也写主仓信箱）。`from`/`by` 由插件按会话身份判，不收调用方填写；`to` 缺省 `director`，回信自动把原信置 `replied` |
 
 ## 工作室：监听 → 派单 → 报告（多仓库）
 
@@ -68,7 +68,7 @@ code_op { op: "messenger", sessionId: "session-xxxx", text: "结论与证据" }
    —— 轮询器下一轮（默认 60s）把它变成 issue 并派单。folders 可省略，会从 body 里的路径自动抽。
 3. **持久子会话按 region 复用**：同一片文件夹的后续 issue 追回同一个子会话串行追加，换片才新建；
    在飞的 region 分组 ≤ 2，子会话不得再派 `tech-lead`。
-4. 子会话结算时，报告回写 `issues.json`（现在统一放在工作区的 `<ws>/.code-studio/issues.json`）。**右侧栏「工作室」页**是三栏：左栏区域目录（点区域即筛下面的 issue 列表）/ 中栏该区域的 issue 列表 / 右栏工作状态图 + 报告，再右边照常是会话区。
+4. 子会话结算时，报告回写 `issues.json`（现在统一放在工作区的 `<ws>/.coordinate/issues.json`）。**右侧栏「工作室」页**是三栏：左栏区域目录（点区域即筛下面的 issue 列表）/ 中栏该区域的 issue 列表 / 右栏工作状态图 + 报告，再右边照常是会话区。
 
 **打开方式**：点会话右侧栏底部的 `</>` 启动器，打开「工作室」右侧栏页（`sidebar.footer.action` → `sidebarRight.openTab('code-studio')`）。
 中间那块是**工作状态图（节点连线图）**：`工作区 → region → issue` 三层节点用连线连起来，直接看哪个 region / 子 Agent 在跑（RUNNING 的 region 和 issue 会黄色高亮脉冲），点 issue 节点切换右侧报告。点「建 PR」对 `DONE` 的 issue 走 gh 建 PR（见下）。
@@ -85,9 +85,9 @@ code_studio { action: "submit", id: "12", title: "修登录", body: "改 src/aut
 
 ### 工作区维护组
 
-插件不带预设、不注册主 Agent——装上就能用，谁当主 Agent（或 Bot）都一样。打开工作室右侧栏页时，面板会让宿主幂等地建一次 `<ws>/.code-studio/` 骨架（`autoCreate` 关了也无副作用）。操作手册以技能形式随包分发：`skills/agent-team-autonomy/SKILL.md`（任何会话按任务自动命中，或 `/code-studio` 手动加载）。
+插件不带预设、不注册主 Agent——装上就能用，谁当主 Agent（或 Bot）都一样。打开工作室右侧栏页时，面板会让宿主幂等地建一次 `<ws>/.coordinate/` 骨架（`autoCreate` 关了也无副作用）。操作手册以技能形式随包分发：`skills/agent-team-autonomy/SKILL.md`（任何会话按任务自动命中，或 `/code-studio` 手动加载）。
 
-监听配置：`/code-studio-watch on|off|scan|interval <ms>`，或 `code_studio` 的 `watch` action。台账 `issues.json`/`regions.json`、监听配置 `watch.json`、收件目录 `inbox/`、GitHub 绑定 `github.json`/`github-token`、范例库 `kb/` **全部在 `<repo>/.code-studio/`**（旧 `.codewrite/` 里还在用的这几样会一次性搬过来，台账/记忆留作历史）。均为运行产物，建议进 `.gitignore`。
+监听配置：`/code-studio-watch on|off|scan|interval <ms>`，或 `code_studio` 的 `watch` action。台账 `issues.json`/`regions.json`、监听配置 `watch.json`、收件目录 `inbox/`、GitHub 绑定 `github.json`/`github-token`、范例库 `kb/` **全部在 `<repo>/.coordinate/`**（旧 `.codewrite/` 里还在用的这几样会一次性搬过来，台账/记忆留作历史）。均为运行产物，建议进 `.gitignore`。
 
 ### 建 PR（走本机 gh CLI，插件不留 key）
 
@@ -135,12 +135,12 @@ content-type: application/json
 - 校验：非 POST→405；body 非 JSON→400；缺 id 且无 fallback 时会补一个。
 - 鉴权：若 host 的 `connection` 服务提供了 `requestRejection`，会先过它（浏览器来源的 CSRF 保护）；没有就靠本机回环地址。
 
-### 工作区状态目录 `.code-studio`（索引 + 记忆 + 规则）
+### 工作区状态目录 `.coordinate`（索引 + 记忆 + 规则）
 
-工作区根下的 `.code-studio/` 放**索引 + 记忆 + 规则 + 工作台账**（`issues.json`/`regions.json` 也在这里，一个工作区的状态集中一处，不东一堆西一堆），不放代码。
+工作区根下的 `.coordinate/` 放**索引 + 记忆 + 规则 + 工作台账**（`issues.json`/`regions.json` 也在这里，一个工作区的状态集中一处，不东一堆西一堆），不放代码。
 
 ```
-<工作区根>/.code-studio/
+<工作区根>/.coordinate/
   index.json                     总账：仓库清单 + 各会话绑定
   issues.json                    所有 issue 的台账（选择区域后按 region 过滤展示）
   regions.json                   区域台账：每个区域的文件夹 / 子会话 / 工作树 / issue 列表
@@ -158,7 +158,7 @@ content-type: application/json
   repos/<owner>__<repo>/         需要插件代为 clone 时才用
 ```
 
-> 旧版本的 `<repo>/.codewrite/issues.json` / `regions.json` 会被自动兼容读取（新位置为空时回退读旧的），新写入一律走 `.code-studio/`。`github.json`/`github-token`/`watch.json`/`inbox/`/`kb/` 这几样**还在用的**，第一次 `ensureWorkspaceDir` 时直接 rename 进 `.code-studio/`；`editor/`、`agents/`、`ledger/` 是历史，原地不动。
+> 旧版本的 `<repo>/.codewrite/issues.json` / `regions.json` 会被自动兼容读取（新位置为空时回退读旧的），新写入一律走 `.coordinate/`。`github.json`/`github-token`/`watch.json`/`inbox/`/`kb/` 这几样**还在用的**，第一次 `ensureWorkspaceDir` 时直接 rename 进 `.coordinate/`；`editor/`、`agents/`、`ledger/` 是历史，原地不动。
 
 - **记忆按主管归**：除 `memory/workspace.md` 外，记忆都在 `memory/directors/<directorKey>/` 下——键是「这个仓库的主管」（Agent 模式取会话链的根会话 id），不是当前会话 id。所以主管换会话，记忆不断；不同仓库的主管也不会串。子 Agent 的记忆挂在主管名下，随它一起走。
 - **工作区规则**：用户口头提醒主管「以后别这样」时，主管用 `code_studio` 的 `rule` action 记下来，全 Agent / 指定角色 / 本会话 三种适用范围：
@@ -170,7 +170,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 ```
   规则存 `memory/rules.json`（≤200 字/条、同文去重、超 50 条滚动归档），派单时按子 Agent 角色自动拼进 prompt，主管会话按 `director` 注入。只跟某个会话有关、换项目就不成立的，走会话记忆（`scope:"session"`）；跟角色绑死的固有纪律写进 `presets/code-editor/roles/<role>.md`。
 
-- **自动创建**：不必手动建 `.code-studio`。以下任一操作会自动在**工作区根（会话 cwd）**建好骨架：
+- **自动创建**：不必手动建 `.coordinate`。以下任一操作会自动在**工作区根（会话 cwd）**建好骨架：
   打开工作室面板（`/code-studio-watch init`）· `code_studio submit|dispatch` 派单 · `code_studio action:"rule" op:"add"` 写规则 · `/code-studio-watch on` 开监听 · 绑 GitHub 源。
   纯读账（`issues` / `repos` / `code_check` / `code_state`）**不会**创建。要关掉自动创建：在 `cordis.patch.yml` 的 `code-studio` 条目里写 `config: { autoCreate: false }`；也可随时 `/code-studio-watch init` 手动建。
 
@@ -195,7 +195,7 @@ code_studio { action:"rule", op:"list" }        // 看当前规则
 
 工作室内置网页是 **React + heroUI** 写的（源码在 `web/`，`npm run build:web` 用 Vite 打包到 `lib/web-dist/`，产物无 hash：`studio.js` / `studio.css`）。配色与卡片材质直接抄 NapCat WebUI 的 heroUI 深色 token（`--bg:#181819`、`--card:#26262b`、`--accent:#3b82f6`、圆角 16px、`backdrop-blur` 24px），改样式只改 `web/studio.css` 再 build。
 
-右上角 **「⚙ 外观」** 打开一张可拖拽的悬浮卡片（拖标题栏移动，`✕` 关闭），改动即时生效并写进 `<工作区>/.code-studio/theme.json`：
+右上角 **「⚙ 外观」** 打开一张可拖拽的悬浮卡片（拖标题栏移动，`✕` 关闭），改动即时生效并写进 `<工作区>/.coordinate/theme.json`：
 
 - **强调色**：7 个预设色板（默认蓝 / NapCat 青 / 霓虹紫 / 森绿 / 琥珀 / 海洋 / 玫瑰）或取色器任选；自动派生 `-weak`（15% 透明底）与 `-line`（45% 描边），换任何颜色都不会把字配色到看不见。
 - **背景**：三选 —— 跟随主题 / 纯色（任意 HEX）/ 图片。图片只接受 `http(s)://` 或 `data:image/`（其它协议直接丢弃，防 `javascript:` 注入），铺在整页并自动叠一层暗色蒙版保证可读。
@@ -280,7 +280,7 @@ claude mcp add code-studio -- node /abs/path/dsh-agent-team-autonomy/lib/mcp.js 
 
 ```toml
 # codex: ~/.codex/config.toml
-[mcp_servers.code-studio]
+[mcp_servers.coordinate]
 command = "node"
 args = ["C:/abs/path/dsh-agent-team-autonomy/lib/mcp.js", "--root", "C:/abs/path/to/repo"]
 ```
@@ -304,7 +304,7 @@ args = ["C:/abs/path/dsh-agent-team-autonomy/lib/mcp.js", "--root", "C:/abs/path
 
 ## 仓库侧状态
 
-跑起来后仓库根会出现 `.code-studio/`：`issues.json`/`regions.json`（台账）、`github.json`/`github-token`（GitHub 绑定）、`watch.json`/`inbox/`（监听来源）、`kb/`（范例库）、`memory/`（主管锚点 + `live.json` 现场）、`directors/<directorKey>/`（记忆）、`sessions/<sid>/`（会话绑定）、`letters/`（信箱）。旧 `.codewrite/` 只剩历史（`agents/`、`editor/`、`ledger/` 与旧台账快照）。都是运行产物，建议进 `.gitignore`（本仓库已默认忽略）。
+跑起来后仓库根会出现 `.coordinate/`：`issues.json`/`regions.json`（台账）、`github.json`/`github-token`（GitHub 绑定）、`watch.json`/`inbox/`（监听来源）、`kb/`（范例库）、`memory/`（主管锚点 + `live.json` 现场）、`directors/<directorKey>/`（记忆）、`sessions/<sid>/`（会话绑定）、`letters/`（信箱）。旧 `.codewrite/` 只剩历史（`agents/`、`editor/`、`ledger/` 与旧台账快照）。都是运行产物，建议进 `.gitignore`（本仓库已默认忽略）。
 
 ## 许可
 

@@ -61,7 +61,7 @@
 1. `memory/roles/director/{state.md, decisions.md}` 读写（`lib/studio-roles.js` 加 `readRoleState/writeRoleState`）。
 2. 心跳写 state.md（§6.3 schedule 在 S7 接，这里先做手工触发 `code_role_heartbeat`）。
 3. 轮换：会话超阈值（`usage > 0.7 * contextWindow` 或固定轮数）时，主管收尾写 state.md → 新会话首条注入 `{state.md, 台账 ≤30 行摘要, 未决清单}`。
-4. 迁移：现有 `.code-studio/sessions/*` 的结算流水保留为历史，不再追加。
+4. 迁移：现有 `.coordinate/sessions/*` 的结算流水保留为历史，不再追加。
 
 **验收**
 - 手工触发心跳 → state.md 更新，含 delta/state/risk/next 四行。
@@ -105,7 +105,7 @@
 ## S6 信件层 + 信使锚点
 
 **做什么**
-1. `code_mail` 工具：`send/recv/ack`，落 `<workspace>/.code-studio/messenger/{state.json,inbox/,outbox/}`；信件 envelope 按 §5 双 schema（只放摘要）。
+1. `code_mail` 工具：`send/recv/ack`，落 `<workspace>/.coordinate/messenger/{state.json,inbox/,outbox/}`；信件 envelope 按 §5 双 schema（只放摘要）。
 2. 信使角色卡（§6.8）落成 `lib/studio-roles.js` 的 `messenger` 卡；工具最小集只给 `code_mail`。
 3. 主管回执 → 信使汇总 → 用户；risk 非空机械提示。
 4. `memory.mode: own|hosted`（§6.2）开关读取，hosted 下禁角色自建文件。

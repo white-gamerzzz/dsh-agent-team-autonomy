@@ -469,3 +469,4 @@ html[data-theme=dark]{--toast-bg:#e8eaf1;--toast-fg:#0e1015}
 .oif-icon .oif-n{position:absolute;top:-8px;right:-8px;min-width:16px;height:16px;
   background:var(--fail);color:#fff;border:1px solid var(--line);font-size:10px;
   display:grid;place-items:center;padding:0 2px;font-family:inherit}
+.oif-icon:focus-visible{outline:2px solid var(--text);outline-offset:2px}

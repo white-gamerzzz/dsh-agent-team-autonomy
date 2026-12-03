@@ -66,6 +66,16 @@ export function stateTag(it) {
   return { label: '没变化', cls: 'muted' };
 }
 
+/** 收起/展开的唯一状态口径：先有 collapsed，再算两处显隐。
+    分开算过一次就很难看：谁先谁后错一步，收起后图标就永久消失。 */
+export function floatState(collapsed, visible) {
+  return {
+    collapsed,
+    win: visible && !collapsed ? 'block' : 'none',
+    icon: visible && collapsed ? 'grid' : 'none',
+  };
+}
+
 /* ---------- 组件 ---------- */
 
 export function mountOpenItemsFloat(root, opts = {}) {
@@ -78,8 +88,11 @@ export function mountOpenItemsFloat(root, opts = {}) {
   let items = [];
   let links = opts.issueLinks || {};
   let settings = settings0;
-  // 刷新后默认态由 autostart 决定：开=展开，关=只留图标（收起状态另存）。
-  let collapsed = !(settings0 && settings0.todoFloat && settings0.todoFloat.autostart);
+  // 刷新后优先恢复上次的收起态；没有记录才由 autostart 决定（开=展开，关=只留图标）。
+  const savedCollapsed = readJson(LS.collapsed);
+  let collapsed = typeof savedCollapsed === 'boolean'
+    ? savedCollapsed
+    : !(settings0 && settings0.todoFloat && settings0.todoFloat.autostart);
   let visible = true;
   let order = normalizeOrder(items, readJson(LS.order) || []);
   let listDrag = null;
@@ -110,6 +123,7 @@ export function mountOpenItemsFloat(root, opts = {}) {
   icon.title = '待办';
   icon.setAttribute('role', 'button');
   icon.setAttribute('aria-label', '展开待办');
+  icon.tabIndex = 0;
   const iconText = doc.createElement('span');
   iconText.textContent = '待';
   const badge = doc.createElement('span');
@@ -121,10 +135,13 @@ export function mountOpenItemsFloat(root, opts = {}) {
 
   /* ---- 窗口/图标位置 ---- */
   const place = (el, pos, fallback) => {
+    const isWin = el.classList.contains('oif-win');
+    const keepX = el.offsetWidth || (isWin ? 340 : 40); // 按各自实际宽度夹，窗口不能只露个图标宽度
+    const keepY = el.offsetHeight || (isWin ? 80 : 40);
     const x = num(pos && pos.x) ?? fallback.x;
     const y = num(pos && pos.y) ?? fallback.y;
-    el.style.left = clamp(x, 0, Math.max(0, window.innerWidth - 40)) + 'px';
-    el.style.top = clamp(y, 0, Math.max(0, window.innerHeight - 40)) + 'px';
+    el.style.left = clamp(x, 0, Math.max(0, window.innerWidth - keepX)) + 'px';
+    el.style.top = clamp(y, 0, Math.max(0, window.innerHeight - keepY)) + 'px';
     el.style.right = 'auto';
     el.style.bottom = 'auto';
   };
@@ -180,30 +197,47 @@ export function mountOpenItemsFloat(root, opts = {}) {
   });
 
   /* ---- 收起 / 展开：两个坐标各自存 ---- */
+  function applyState() {
+    const st = floatState(collapsed, visible);
+    win.style.display = st.win;
+    icon.style.display = st.icon;
+  }
   function collapse() {
     const r = win.getBoundingClientRect();
-    icon.style.left = clamp(r.left, 0, Math.max(0, window.innerWidth - 40)) + 'px';
-    icon.style.top = clamp(r.top, 0, Math.max(0, window.innerHeight - 40)) + 'px';
-    win.style.display = 'none';
-    icon.style.display = visible && collapsed ? 'grid' : 'none';
+    const x = clamp(r.left, 0, Math.max(0, window.innerWidth - 40));
+    const y = clamp(r.top, 0, Math.max(0, window.innerHeight - 40));
+    icon.style.left = x + 'px';
+    icon.style.top = y + 'px';
+    icon.style.right = 'auto';
+    icon.style.bottom = 'auto';
     collapsed = true;
     writeJson(LS.collapsed, true);
-    savePos(icon, LS.badgePos);
+    // 先落坐标再隐藏：隐藏元素 getBoundingClientRect() 恒为 0，不能用来存位置。
+    writeJson(LS.badgePos, { x: Math.round(x), y: Math.round(y) });
+    applyState();
   }
   function expand() {
     const r = icon.getBoundingClientRect();
-    win.style.left = clamp(r.left, 0, Math.max(0, window.innerWidth - 340)) + 'px';
-    win.style.top = clamp(r.top, 0, Math.max(0, window.innerHeight - 80)) + 'px';
-    win.style.right = 'auto';
-    win.style.bottom = 'auto';
-    icon.style.display = 'none';
-    win.style.display = visible ? 'block' : 'none';
     collapsed = false;
     writeJson(LS.collapsed, false);
-    savePos(win, LS.pos);
+    win.style.display = visible ? 'block' : 'none'; // 先显示，才有真实尺寸可夹
+    const keepX = win.offsetWidth || 340;
+    const keepY = win.offsetHeight || 80;
+    const x = clamp(r.left, 0, Math.max(0, window.innerWidth - keepX));
+    const y = clamp(r.top, 0, Math.max(0, window.innerHeight - keepY));
+    win.style.left = x + 'px';
+    win.style.top = y + 'px';
+    win.style.right = 'auto';
+    win.style.bottom = 'auto';
+    writeJson(LS.pos, { x: Math.round(x), y: Math.round(y) });
+    applyState();
   }
   on(minBtn, 'click', (e) => { e.stopPropagation(); collapse(); });
-  on(icon, 'dblclick', () => { if (!iconMoved) expand(); });
+  const toggleFromIcon = () => { if (!iconMoved) expand(); };
+  on(icon, 'dblclick', toggleFromIcon);
+  on(icon, 'keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFromIcon(); }
+  });
 
   /* ---- 列表：渲染 + 拖动排序 ---- */
   function renumber() {
@@ -396,8 +430,7 @@ export function mountOpenItemsFloat(root, opts = {}) {
   /* ---- 对外接口 ---- */
   function setVisible(next) {
     visible = Boolean(next);
-    win.style.display = visible && !collapsed ? 'block' : 'none';
-    icon.style.display = visible && collapsed ? 'grid' : 'none';
+    applyState();
   }
 
   function update(nextItems, nextView) {
@@ -417,10 +450,7 @@ export function mountOpenItemsFloat(root, opts = {}) {
     icon.remove();
   }
 
-  if (collapsed) {
-    icon.style.display = 'grid';
-    win.style.display = 'none';
-  }
+  applyState();
   render();
 
   return { update, setVisible, destroy };

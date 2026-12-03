@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { badgeCount, normalizeOrder, sortOpenItems, stateTag } from './openItemsFloat.js';
+import { badgeCount, floatState, normalizeOrder, sortOpenItems, stateTag } from './openItemsFloat.js';
 
 const it = (seq, key, extra = {}) => ({ seq, key, title: key, state: 'unchanged', link: '', stale: false, neverVerified: false, ...extra });
 
@@ -42,5 +42,14 @@ assert.equal(stateTag({ neverVerified: true }).label, '未核');
 assert.equal(stateTag({ state: 'unverifiable' }).label, '核不了');
 assert.equal(stateTag({ state: 'unchanged' }).label, '没变化');
 assert.equal(stateTag(null).label, '没变化');
+
+// 收起/展开显隐口径：回归「点收起后图标被自己藏掉、只能刷新才回来」
+assert.deepEqual(floatState(true, true), { collapsed: true, win: 'none', icon: 'grid' });
+assert.deepEqual(floatState(false, true), { collapsed: false, win: 'block', icon: 'none' });
+assert.deepEqual(floatState(true, false), { collapsed: true, win: 'none', icon: 'none' });
+// 一步收起：从展开态进收起态，图标必须可见（旧实现先算显隐再改状态 → icon none）
+assert.equal(floatState(true, true).icon, 'grid');
+// 展开回去窗口可见、图标让位
+assert.equal(floatState(false, true).win, 'block');
 
 console.log('openItemsFloat.test: OK');

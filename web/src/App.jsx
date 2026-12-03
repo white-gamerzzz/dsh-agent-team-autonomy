@@ -15,6 +15,9 @@ import hostModalCss from '../host-modal.css?inline';
 
 const SID = () => (window.__STUDIO__ && window.__STUDIO__.sid) || '';
 const DIR = () => (window.__STUDIO__ && window.__STUDIO__.dir) || '';
+/* 面板令牌：bootstrap 注入，只有这份页面拿得到。待办销账（openItemVerify/Clear）凭它放行，Agent 没有。 */
+const PANEL_TOKEN = () => (window.__STUDIO__ && window.__STUDIO__.panelToken) || '';
+const NEEDS_PANEL_TOKEN = new Set(['openItemVerify', 'openItemClear']);
 
 async function api(path, body) {
   const q = 'sid=' + encodeURIComponent(SID()) + '&dir=' + encodeURIComponent(DIR());
@@ -287,7 +290,12 @@ export default function App({ boot }) {
 
   const act = useCallback(async (op, extra, opts) => {
     try {
-      const r = await api('/code-studio/api/action', Object.assign({ op }, extra || {}));
+      // 待办销账要带面板令牌（后端凭它区分「面板点的」和「Agent 调的」）；其余 op 不带。
+      const body = Object.assign({ op }, extra || {});
+      if (op === 'run' && NEEDS_PANEL_TOKEN.has(body.name)) {
+        body.args = { ...(body.args || {}), panelToken: PANEL_TOKEN() };
+      }
+      const r = await api('/code-studio/api/action', body);
       if (r && r.text && (!(opts && opts.silent) || r.ok === false)) toast(r.text, r.ok === false);
       await load();
       return r;

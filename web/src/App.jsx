@@ -204,11 +204,14 @@ function GraphSvg({ boxRef, issues }) {
 }
 
 const RAIL = [
+  { id: 'rRepos', icon: '▦', title: '仓库列表' },
   { id: 'rRegion', icon: '▤', title: '折叠 / 展开左栏', nav: true },
 ];
+/* 设置浮层属 #48；本单只占位：点一下给提示，浮层接上后换成 setSettingsOpen(true)。 */
 const RAIL_BOT = [
   { id: 'rSrc', icon: '⇄', title: '数据源' },
   { id: 'rRefresh', icon: '⟳', title: '刷新' },
+  { id: 'rSettings', icon: '⚙', title: '设置' },
 ];
 
 /* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控。
@@ -279,13 +282,14 @@ export default function App({ boot }) {
     try { localStorage.setItem('code-studio.sel', String(id)); } catch { /* 无痕模式忽略 */ }
   };
 
-  /* 仓库列表 → 监控：写 code-studio.repo（+ 首个 issue 进 code-studio.sel），再让宿主打开监控面板 */
+  /* 仓库列表 → 监控：写 code-studio.repo（+ 首个 issue 进 code-studio.sel），再让宿主打开监控面板；
+     dir 为空（「仓库列表」按钮 / 看全部）= 只清选中、退出监控，不惊动宿主。 */
   const pickRepo = (dir, firstId) => {
     setRepo(dir || '');
     try { localStorage.setItem('code-studio.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
     /* 换仓库时清掉旧选中，报告不再串仓（除非调用方指定了该仓的首个 issue） */
     if (firstId) pickSel(firstId); else pickSel('');
-    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, location.origin); } catch { /* 跨域忽略 */ }
+    try { if (dir && window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, location.origin); } catch { /* 跨域忽略 */ }
   };
 
   const act = useCallback(async (op, extra, opts) => {
@@ -346,11 +350,13 @@ export default function App({ boot }) {
   const selIssue = (SOLO_MONITOR && repo ? monIssues : issues).find((i) => String(i.id) === sel);
 
   const railClick = (id) => {
+    if (id === 'rRepos') { pickRepo(''); return; }
     if (id === 'rRegion') { setSideCollapsed((v) => !v); return; }
     if (id === 'rSrc') { setSrcOpen((v) => !v); return; }
     if (id === 'rRefresh') { act('scan'); return; }
+    if (id === 'rSettings') { toast('设置面板即将上线'); return; }
   };
-  const railOn = (id) => (id === 'rRegion' ? !sideCollapsed : id === 'rSrc' ? srcOpen : false);
+  const railOn = (id) => (id === 'rRepos' ? !repo : id === 'rRegion' ? !sideCollapsed : id === 'rSrc' ? srcOpen : false);
 
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
   const headTitle = repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '代码总编');
@@ -466,7 +472,6 @@ export default function App({ boot }) {
               <div className="monrepo">
                 <span className="tname">{repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '全部仓库')}</span>
                 {repoMeta && <Button size="sm" variant="light" className="gh-gear" aria-label={`${repoMeta.name} GitHub 设置`} title="GitHub 设置" onPress={() => setGhOpen(true)}>⚙</Button>}
-                {!SOLO_MONITOR && repo && <Button size="sm" variant="light" onPress={() => pickRepo('')}>看全部</Button>}
               </div>
             )}
             <div className="secttl">{SOLO_MONITOR && repo ? '生长树' : '工作状态'}

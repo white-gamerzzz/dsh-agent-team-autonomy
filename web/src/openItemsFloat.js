@@ -66,6 +66,16 @@ export function stateTag(it) {
   return { label: '没变化', cls: 'muted' };
 }
 
+/** 卡片拖动阈值：合计位移超过 4px 才算拖，压住单击时克隆 ghost 造成的一下闪烁。 */
+export function shouldStartDrag(dx, dy) {
+  return Math.abs(dx) + Math.abs(dy) > 4;
+}
+
+/** 初始收起态只看设置：autostart 开=展开，关=只留图标（上次会话的 collapsed 不参与）。 */
+export function initialCollapsed(settings) {
+  return !(settings && settings.todoFloat && settings.todoFloat.autostart);
+}
+
 /** 收起/展开的唯一状态口径：先有 collapsed，再算两处显隐。
     分开算过一次就很难看：谁先谁后错一步，收起后图标就永久消失。 */
 export function floatState(collapsed, visible) {
@@ -88,14 +98,13 @@ export function mountOpenItemsFloat(root, opts = {}) {
   let items = [];
   let links = opts.issueLinks || {};
   let settings = settings0;
-  // 刷新后优先恢复上次的收起态；没有记录才由 autostart 决定（开=展开，关=只留图标）。
-  const savedCollapsed = readJson(LS.collapsed);
-  let collapsed = typeof savedCollapsed === 'boolean'
-    ? savedCollapsed
-    : !(settings0 && settings0.todoFloat && settings0.todoFloat.autostart);
+  // 初始收起态以设置为准：autostart 开=展开，关=只留图标。运行期的收/展开只写 collapsed，
+  // 供同一会话内保持；下次加载仍由设置决定，不会被上次记下的 collapsed 压过。
+  let collapsed = initialCollapsed(settings0);
   let visible = true;
   let order = normalizeOrder(items, readJson(LS.order) || []);
   let listDrag = null;
+  let pendingDrag = null;
   let scrollRaf = 0;
 
   const win = doc.createElement('div');
@@ -246,6 +255,15 @@ export function mountOpenItemsFloat(root, opts = {}) {
       const idx = cards[i].querySelector('.oif-idx');
       if (idx) idx.textContent = String(i + 1);
     }
+    // 幽灵卡是 cloneNode 副本，不跟着 body 走；按原卡当前序号补一次，否则拖完才变号。
+    if (listDrag) syncGhostIndex(listDrag.card, listDrag.ghost);
+  }
+
+  function syncGhostIndex(card, ghost) {
+    const cards = body.querySelectorAll('.oif-item');
+    const at = Array.prototype.indexOf.call(cards, card);
+    const idx = ghost.querySelector('.oif-idx');
+    if (at >= 0 && idx) idx.textContent = String(at + 1);
   }
 
   const itemLink = (it) => {
@@ -389,6 +407,20 @@ export function mountOpenItemsFloat(root, opts = {}) {
     })();
   }
 
+  function beginDrag(p, e) {
+    const { card, r } = p;
+    const ghost = card.cloneNode(true);
+    ghost.classList.add('oif-ghost');
+    ghost.style.width = r.width + 'px';
+    ghost.style.left = r.left + 'px';
+    ghost.style.top = r.top + 'px';
+    doc.body.appendChild(ghost);
+    syncGhostIndex(card, ghost);
+    card.classList.add('oif-slot');
+    listDrag = { card, ghost, offX: e.clientX - r.left, offY: e.clientY - r.top, lastX: e.clientX, lastY: e.clientY };
+    autoScroll();
+  }
+
   function bindItemDrag(card) {
     const grip = card.querySelector('.oif-grip');
     if (!grip) return;
@@ -396,26 +428,26 @@ export function mountOpenItemsFloat(root, opts = {}) {
       if (e.button !== undefined && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      const r = card.getBoundingClientRect();
-      const ghost = card.cloneNode(true);
-      ghost.classList.add('oif-ghost');
-      ghost.style.width = r.width + 'px';
-      ghost.style.left = r.left + 'px';
-      ghost.style.top = r.top + 'px';
-      doc.body.appendChild(ghost);
-      card.classList.add('oif-slot');
-      listDrag = { card, ghost, offX: e.clientX - r.left, offY: e.clientY - r.top, lastX: e.clientX, lastY: e.clientY };
-      autoScroll();
+      // 先只记按下点；过了 shouldStartDrag 阈值才真的克隆 ghost（单击不再闪一下）。
+      pendingDrag = { card, sx: e.clientX, sy: e.clientY, r: card.getBoundingClientRect() };
     });
   }
 
   on(window, 'pointermove', (e) => {
-    if (!listDrag) return;
+    if (!listDrag) {
+      if (!pendingDrag) return;
+      if (!shouldStartDrag(e.clientX - pendingDrag.sx, e.clientY - pendingDrag.sy)) return;
+      const p = pendingDrag;
+      pendingDrag = null;
+      beginDrag(p, e);
+      return;
+    }
     listDrag.lastX = e.clientX;
     listDrag.lastY = e.clientY;
     updateDrag();
   });
   on(window, 'pointerup', () => {
+    pendingDrag = null;
     if (!listDrag) return;
     cancelAnimationFrame(scrollRaf);
     const card = listDrag.card;
@@ -445,6 +477,13 @@ export function mountOpenItemsFloat(root, opts = {}) {
 
   function destroy() {
     cancelAnimationFrame(scrollRaf);
+    // 拖动中被销毁时幽灵卡挂在 document.body 上，不属于 win，得自己收走。
+    if (listDrag) {
+      listDrag.ghost.remove();
+      listDrag.card.classList.remove('oif-slot');
+      listDrag = null;
+    }
+    pendingDrag = null;
     ac.abort();
     win.remove();
     icon.remove();

@@ -105,7 +105,7 @@ export function SettingsModal({ onClose }) {
       })));
 
   const dialog = h(Modal.Dialog, { className: 'gh-dialog settings-dialog', 'aria-label': '设置 · 界面偏好' },
-    h(Modal.Header, null,
+    h(Modal.Header, { className: 'gh-dialog-head' },
       h(Modal.Heading, null, '设置 · 界面偏好'),
       h(Modal.CloseTrigger, { 'aria-label': '关闭设置' }, '×')),
     body);

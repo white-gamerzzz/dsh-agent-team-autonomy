@@ -11,6 +11,8 @@ import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
 import { useHostModal } from './hostModal.js';
 import { SettingsModal } from './settingsModal.js';
+import { loadSettings, onSettingsChange } from './settings.js';
+import { mountOpenItemsFloat } from './openItemsFloat.js';
 import { parseInline, parseReport } from './report.js';
 import hostModalCss from '../host-modal.css?inline';
 
@@ -235,6 +237,7 @@ export default function App({ boot }) {
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [openItems, setOpenItems] = useState(null);
+  const [uiSettings, setUiSettings] = useState(() => loadSettings());
   const lastErrRef = useRef(null);
 
   const toast = useCallback((msg, bad) => {
@@ -309,6 +312,70 @@ export default function App({ boot }) {
   }, [load, toast]);
 
   const issues = (snap && snap.issues) || [];
+
+  /* 待办悬浮窗（#49）：设置订阅 + 挂载/卸载 + 数据灌入。
+     「讨论」没有宿主注入 API（web 侧只暴露 cs-open-monitor 一种 postMessage），
+     所以降级为复制到剪贴板 + toast，不伪造投递。 */
+  const discuss = useCallback(async (text) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast('已复制，粘贴到对话栏');
+        return;
+      }
+    } catch { /* iframe 未授权剪贴板 → 走兜底 */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      ta.remove();
+      toast(ok ? '已复制，粘贴到对话栏' : '复制失败：请手动复制待办标题', !ok);
+    } catch { toast('复制失败：请手动复制待办标题', true); }
+  }, [toast]);
+
+  useEffect(() => onSettingsChange(setUiSettings), []);
+
+  const floatRef = useRef(null);
+  const floatApi = useRef({});
+  floatApi.current = { act, loadOpen, discuss };
+
+  /* 待办 key → 关联单号（issue.openRef.key），供「显示关联单号」用 */
+  const openIssueLinks = useMemo(() => {
+    const map = {};
+    for (const it of issues) {
+      const key = it && it.openRef && it.openRef.key;
+      if (key) (map[key] = map[key] || []).push('#' + it.id);
+    }
+    return map;
+  }, [issues]);
+
+  useEffect(() => {
+    if (!uiSettings.todoFloat.enabled) {
+      if (floatRef.current) { floatRef.current.destroy(); floatRef.current = null; }
+      return undefined;
+    }
+    if (!floatRef.current) {
+      floatRef.current = mountOpenItemsFloat(document.body, {
+        settings: uiSettings,
+        issueLinks: openIssueLinks,
+        onVerify: (key) => { floatApi.current.act('run', { name: 'openItemVerify', args: { key } }).then(() => floatApi.current.loadOpen()); },
+        onClear: (key) => { floatApi.current.act('run', { name: 'openItemClear', args: { key } }).then(() => floatApi.current.loadOpen()); },
+        onDiscuss: (text) => floatApi.current.discuss(text),
+      });
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uiSettings.todoFloat.enabled]);
+
+  useEffect(() => {
+    if (floatRef.current) floatRef.current.update(openItems ? openItems.items : [], { settings: uiSettings, issueLinks: openIssueLinks });
+  }, [openItems, uiSettings, openIssueLinks]);
+
+  useEffect(() => () => { if (floatRef.current) { floatRef.current.destroy(); floatRef.current = null; } }, []);
+
   const repos = (snap && snap.repos) || [];
   const workspaces = (snap && snap.workspaces) || [];
 

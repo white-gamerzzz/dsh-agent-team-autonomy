@@ -31,15 +31,22 @@ function Choice({ name, value, onChange, options }) {
       options.map((o) => h(Radio, { key: o.value, value: o.value },
         h(Radio.Content, null,
           h(Radio.Control, null, h(Radio.Indicator, null)),
-          h(Radio.Content, null, o.label))))));
+          o.label)))));
 }
 
+// 输入中间态（清空 / 越界）只留在本地 draft，合法值才回写存储；
+// 失焦时仍非法就退回已保存值，免得 normalize 把光标弹回默认 6
 function Num({ label, hint, value, min, max, onChange }) {
+  const [draft, setDraft] = React.useState(value);
+  React.useEffect(() => { setDraft(value); }, [value]);
+  const legal = (v) => Number.isFinite(v) && v >= min && v <= max;
   return h('div', { className: 'gh-setting' },
     h('div', null,
       h('b', null, label),
       hint ? h('span', null, hint) : null),
-    h(NumberField, { value, minValue: min, maxValue: max, step: 1, onChange },
+    h(NumberField, { value: Number.isFinite(draft) ? draft : NaN, minValue: min, maxValue: max, step: 1,
+      onChange: (v) => { setDraft(v); if (legal(v)) onChange(Math.round(v)); },
+      onBlur: () => { if (!legal(draft)) setDraft(value); } },
       h(NumberField.Group, null,
         h(NumberField.DecrementButton, null, '−'),
         h(NumberField.Input, null),
@@ -62,15 +69,15 @@ export function SettingsModal({ onClose }) {
           h('div', { className: 'settings-group' },
             h('h3', null, '待办悬浮窗'),
             h(Toggle, { label: '启用待办悬浮窗', hint: '在面板上常驻待办入口', checked: cfg.todoFloat.enabled, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, enabled: v } })) }),
-            h(Toggle, { label: '随工作室启动', checked: cfg.todoFloat.autostart, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, autostart: v } })) }),
-            h(Choice, { name: '角标规则', value: cfg.todoFloat.badgeRule, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, badgeRule: v } })),
-              options: [{ value: 'attention', label: '只数需人工项' }, { value: 'all', label: '数全部待办' }] })),
-          h('div', { className: 'settings-group' },
-            h('h3', null, '待办检查'),
-            h(Num, { label: '检查间隔（小时）', hint: '1–72 小时', value: cfg.openItems.intervalHours, min: 1, max: 72, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, intervalHours: v } })) }),
-            h(Choice, { name: '排序方式', value: cfg.openItems.sortMode, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, sortMode: v } })),
-              options: [{ value: 'auto', label: '自动（按风险）' }, { value: 'manual', label: '手动（保持原序）' }] })),
-          h('div', { className: 'settings-group' },
-            h('h3', null, '界面'),
-            h(Toggle, { label: '显示 issue 关联', checked: cfg.ui.showIssueLinks, onChange: (v) => patch((c) => ({ ui: { ...c.ui, showIssueLinks: v } })) }))))));
+            h(Toggle, { label: '随工作室启动', checked: cfg.todoFloat.autostart, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, autostart: v } })) })),
+            h('div', { className: 'settings-group' },
+              h('h3', null, '待办检查'),
+              h(Choice, { name: '角标规则', value: cfg.openItems.badgeRule, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, badgeRule: v } })),
+                options: [{ value: 'attention', label: '只数需人工项' }, { value: 'all', label: '数全部待办' }] }),
+              h(Num, { label: '检查间隔（小时）', hint: '1–72 小时', value: cfg.openItems.intervalHours, min: 1, max: 72, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, intervalHours: v } })) }),
+              h(Choice, { name: '排序方式', value: cfg.openItems.sortMode, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, sortMode: v } })),
+                options: [{ value: 'auto', label: '自动（按风险）' }, { value: 'manual', label: '手动（保持原序）' }] })),
+            h('div', { className: 'settings-group' },
+              h('h3', null, '界面'),
+              h(Toggle, { label: '显示 issue 关联', checked: cfg.ui.showIssueLinks, onChange: (v) => patch((c) => ({ ui: { ...c.ui, showIssueLinks: v } })) }))))));
 }

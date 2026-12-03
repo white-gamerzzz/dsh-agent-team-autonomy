@@ -40,6 +40,18 @@ assert.equal(dirty.openItems.sortMode, 'auto');
 assert.equal(dirty.openItems.badgeRule, 'all');
 assert.equal(dirty.ui.showIssueLinks, true);
 
+// 浮层「角标规则」读写的是 openItems.badgeRule（todoFloat 下同名键会被 normalize 丢掉）
+next = saveSettings({ openItems: { badgeRule: 'all' } });
+assert.equal(next.openItems.badgeRule, 'all');
+assert.equal(JSON.parse(mem.get(KEY)).openItems.badgeRule, 'all');
+assert.equal(loadSettings().openItems.badgeRule, 'all');
+
+// 回归锁：badgeRule 只在 openItems 下；写进 todoFloat 的会被丢掉，不会被静默读成默认
+next = saveSettings({ todoFloat: { badgeRule: 'all' } });
+assert.equal('badgeRule' in next.todoFloat, false);
+assert.equal('badgeRule' in JSON.parse(mem.get(KEY)).todoFloat, false);
+assert.equal(next.openItems.badgeRule, 'all');
+
 // 订阅：保存即通知，退订后不再通知
 let seen = 0;
 let latest = null;

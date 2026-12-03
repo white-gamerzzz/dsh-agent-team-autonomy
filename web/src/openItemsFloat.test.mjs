@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { badgeCount, floatState, normalizeOrder, sortOpenItems, stateTag } from './openItemsFloat.js';
+import { badgeCount, floatState, initialCollapsed, normalizeOrder, shouldStartDrag, sortOpenItems, stateTag } from './openItemsFloat.js';
 
 const it = (seq, key, extra = {}) => ({ seq, key, title: key, state: 'unchanged', link: '', stale: false, neverVerified: false, ...extra });
 
@@ -51,5 +51,18 @@ assert.deepEqual(floatState(true, false), { collapsed: true, win: 'none', icon: 
 assert.equal(floatState(true, true).icon, 'grid');
 // 展开回去窗口可见、图标让位
 assert.equal(floatState(false, true).win, 'block');
+
+// 初始收起态以 autostart 为准：设置开=展开，关/缺省=只留图标（不看上次存的 collapsed）
+assert.equal(initialCollapsed({ todoFloat: { autostart: true } }), false);
+assert.equal(initialCollapsed({ todoFloat: { autostart: false } }), true);
+assert.equal(initialCollapsed({}), true);
+assert.equal(initialCollapsed(null), true);
+
+// 拖动阈值：4px 内算单击（不克隆 ghost），超过才进拖动
+assert.equal(shouldStartDrag(0, 0), false);
+assert.equal(shouldStartDrag(3, 1), false);
+assert.equal(shouldStartDrag(2, 2), false);
+assert.equal(shouldStartDrag(4, 1), true);
+assert.equal(shouldStartDrag(-5, 0), true);
 
 console.log('openItemsFloat.test: OK');

@@ -410,3 +410,10 @@ html[data-theme=dark]{--toast-bg:#e8eaf1;--toast-fg:#0e1015}
 .openitems .oisum{font-size:10px;color:var(--muted);border:.5px solid var(--line);border-radius:999px;padding:0 6px;flex:none}
 .openitems .oisum.ready{color:var(--done);border-color:color-mix(in srgb,var(--done) 40%,transparent);font-weight:700}
 .openitems .imid{overflow:hidden}
+
+/* 设置浮层（#48）：分组标题 + 间距；开关/数字框/单选项外观沿用宿主与 host-modal.css 的 gh-* */
+.settings-dialog .settings-group{display:flex;flex-direction:column;gap:10px;min-width:0}
+.settings-dialog .settings-group + .settings-group{padding-top:12px;border-top:2px solid var(--line)}
+.settings-dialog .settings-group h3{font-family:var(--px);font-size:11px;font-weight:400;color:var(--muted);margin:0}
+.settings-dialog .settings-radios{display:flex;flex-wrap:wrap;gap:8px 16px}
+.settings-dialog .settings-radios [data-slot='radio']{font-size:11px}

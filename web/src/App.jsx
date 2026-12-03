@@ -10,6 +10,7 @@ import { Switch } from '@heroui/react/switch';
 import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
 import { useHostModal } from './hostModal.js';
+import { SettingsModal } from './settingsModal.js';
 import { parseInline, parseReport } from './report.js';
 import hostModalCss from '../host-modal.css?inline';
 
@@ -207,7 +208,7 @@ const RAIL = [
   { id: 'rRepos', icon: '▦', title: '仓库列表' },
   { id: 'rRegion', icon: '▤', title: '折叠 / 展开左栏', nav: true },
 ];
-/* 设置浮层属 #48；本单只占位：点一下给提示，浮层接上后换成 setSettingsOpen(true)。 */
+/* 设置浮层（#48）：底部齿轮开界面偏好浮层，与 GitHub 设置各自独立。 */
 const RAIL_BOT = [
   { id: 'rSrc', icon: '⇄', title: '数据源' },
   { id: 'rRefresh', icon: '⟳', title: '刷新' },
@@ -230,6 +231,7 @@ export default function App({ boot }) {
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
   const [ghOpen, setGhOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [openItems, setOpenItems] = useState(null);
@@ -354,7 +356,7 @@ export default function App({ boot }) {
     if (id === 'rRegion') { setSideCollapsed((v) => !v); return; }
     if (id === 'rSrc') { setSrcOpen((v) => !v); return; }
     if (id === 'rRefresh') { act('scan'); return; }
-    if (id === 'rSettings') { toast('设置面板即将上线'); return; }
+    if (id === 'rSettings') { setSettingsOpen(true); return; }
   };
   const railOn = (id) => (id === 'rRepos' ? !repo : id === 'rRegion' ? !sideCollapsed : id === 'rSrc' ? srcOpen : false);
 
@@ -569,6 +571,7 @@ export default function App({ boot }) {
       {SOLO_MONITOR && repoMeta && ghOpen && (
         <GithubSettings key={repo} repoDir={repo} repoName={repoMeta.name} gh={gh} act={act} onClose={() => setGhOpen(false)} />
       )}
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       {toastMsg && <div className={'toast show' + (toastMsg.bad ? ' bad' : '')}>{toastMsg.msg}</div>}
     </div>
   );

@@ -402,3 +402,11 @@ html[data-theme=dark]{--toast-bg:#e8eaf1;--toast-fg:#0e1015}
 
 .monempty{border:2px dashed var(--line);padding:26px 18px;color:var(--muted);font-size:13px;line-height:1.8;background:var(--card)}
 .monempty::before{content:'< ';font-family:var(--px);color:var(--accent)}
+
+/* 待办（open.json 人工核对项）：行沿用 .issrow 的状态色，动作按钮靠右；这里只补工作区那点差异 */
+.openitems{margin-top:12px}
+.openitems .issrow{cursor:default}
+.openitems .oiacts{margin-left:auto;display:flex;gap:6px;flex:none}
+.openitems .oisum{font-size:10px;color:var(--muted);border:.5px solid var(--line);border-radius:999px;padding:0 6px;flex:none}
+.openitems .oisum.ready{color:var(--done);border-color:color-mix(in srgb,var(--done) 40%,transparent);font-weight:700}
+.openitems .imid{overflow:hidden}

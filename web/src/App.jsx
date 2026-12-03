@@ -43,6 +43,11 @@ const statusLabel = (it) => {
   return s === 'READY' ? '待派' : s === 'RUNNING' ? '进行中' : s;
 };
 
+/* 待办（open.json 人工核对项）的展示口径：状态值是后端 decorateRows 的 state，link 是关联单的进度 */
+const OI_STATE = { changed: '有变化', unchanged: '没变化', unverifiable: '核不了' };
+const OI_LINK = { readyToClear: '单已合 · 该清了', inProgress: '单在飞', noIssue: '该开单' };
+const oiTag = (it) => (it.link === 'readyToClear' ? 'done' : it.link === 'inProgress' ? 'run' : it.state === 'changed' ? 'review' : '');
+
 /* tag 只有一种样式：chip。空/非数组一律不渲染。 */
 function TagList({ tags }) {
   const list = Array.isArray(tags) ? tags.filter(Boolean) : [];
@@ -221,6 +226,7 @@ export default function App({ boot }) {
   const [ghOpen, setGhOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
+  const [openItems, setOpenItems] = useState(null);
   const lastErrRef = useRef(null);
 
   const toast = useCallback((msg, bad) => {
@@ -244,7 +250,15 @@ export default function App({ boot }) {
     }
   }, [toast]);
 
-  useEffect(() => { load(); const t = setInterval(load, 6000); return () => clearInterval(t); }, [load]);
+  /* 待办只读列表：走规格化入口 op=run/name=openItems（后端 op 层已注册，不在 web-server 加分支） */
+  const loadOpen = useCallback(async () => {
+    try {
+      const r = await api('/code-studio/api/action', { op: 'run', name: 'openItems', args: {} });
+      if (r && r.ok && r.data) setOpenItems(r.data);
+    } catch { /* 待办读失败不打扰主流程（老宿主没这个 op 时也一样） */ }
+  }, []);
+
+  useEffect(() => { load(); loadOpen(); const t = setInterval(() => { load(); loadOpen(); }, 6000); return () => clearInterval(t); }, [load, loadOpen]);
 
   /* 双面板跟随：仓库列表面板选中 issue/仓库 → 监控面板跟着切（storage 事件只在另一个文档触发） */
   useEffect(() => {
@@ -463,6 +477,39 @@ export default function App({ boot }) {
               <Mc b={cFail} label="异常" st="fail" active={monFilter === 'fail'} onPick={pickFilter} />
               <Mc b={groups.length} label="仓库" /><Mc b={srcName} label="数据源" />
             </section>
+            {!!(openItems && openItems.total) && (
+              <div className="openitems">
+                <div className="secttl">待办
+                  <span className="legend">变 {openItems.changed} · 未核 {openItems.unverified} · 单已合 {openItems.readyToClear} · 比对 {(openItems.checkedAt || '未跑过').slice(0, 16).replace('T', ' ')}</span>
+                </div>
+                <div className="tree">
+                  {openItems.items.map((it) => {
+                    const tag = oiTag(it);
+                    return (
+                      <div key={it.key} className="issrow" data-st={tag} title={it.reason || ''}>
+                        <span className="iav"><i>{it.seq ? '#' + it.seq : '·'}</i></span>
+                        <div className="imid">
+                          <div className="ittl">{it.title || it.key}</div>
+                          <div className="isub">
+                            <span className="ist">{OI_STATE[it.state] || it.state || '未比对'}</span>
+                            {OI_LINK[it.link] && <span className={'oisum' + (it.link === 'readyToClear' ? ' ready' : '')}>{OI_LINK[it.link]}</span>}
+                            <span className="oisum">{it.verifiedAt ? '已验证' : '未验证'}</span>
+                            {it.stale && <span className="oisum">挂太久</span>}
+                          </div>
+                        </div>
+                        <span className="oiacts">
+                          {!it.verifiedAt && (
+                            <Button size="sm" variant="flat" onPress={() => act('run', { name: 'openItemVerify', args: { key: it.key } })}>已验证</Button>
+                          )}
+                          <Button size="sm" variant="flat" isDisabled={!it.verifiedAt}
+                            onPress={() => { if (window.confirm(`确认「${it.title || it.key}」已经做完？清掉后只留档，面板上不再显示。`)) act('run', { name: 'openItemClear', args: { key: it.key } }); }}>清理</Button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {SOLO_MONITOR ? (
               <div className="monbottom">
                 <div className="tree">

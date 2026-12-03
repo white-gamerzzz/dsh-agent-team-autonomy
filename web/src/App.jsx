@@ -208,7 +208,7 @@ const RAIL = [
   { id: 'rRepos', icon: '▦', title: '仓库列表' },
   { id: 'rRegion', icon: '▤', title: '折叠 / 展开左栏', nav: true },
 ];
-/* 设置浮层属 #48；本单只占位：点一下给提示，浮层接上后换成 setSettingsOpen(true)。 */
+/* 设置浮层（#48）：底部齿轮开界面偏好浮层，与 GitHub 设置各自独立。 */
 const RAIL_BOT = [
   { id: 'rSrc', icon: '⇄', title: '数据源' },
   { id: 'rRefresh', icon: '⟳', title: '刷新' },

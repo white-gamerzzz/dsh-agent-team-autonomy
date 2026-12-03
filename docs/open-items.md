@@ -1,62 +1,96 @@
-# 待办落盘（open.json）— issue #42 A：后端
+# 待办落盘与机器比对（open.json）
 
-长对话被压缩后，「还剩什么」只活在摘要文本里；做完的事不会自己失效。这里把它变成可核验文件。
+长对话被压缩后，「还剩什么」只活在摘要里，做完的事不会自己失效。这里把它变成可核验条目：
+机器只回答「和上次比变了没有」，**人**回答「这算不算完成」。机器永不下完成结论，也永不清除。
 
-## 文件
+落位（永远在主仓根，与信件/心跳同口径，不落副本）：
 
-`<项目根>/.coordinate/open.json`（与 `issues.json` 同级，不进版本库）
+| 文件 | 作用 |
+| --- | --- |
+| `.coordinate/open.json` | 待办条目 + 上次机器比对结果 |
+| `.coordinate/open-archive.json` | 清掉的条目（留痕，不真删） |
+| `.coordinate/open-config.json` | 可选：`{ "intervalHours": 6, "enabled": true }`（面板改这个文件） |
+
+## 条目
 
 ```json
-{
-  "version": 1,
-  "checkedAt": "2026-12-03T10:00:00.000Z",
-  "lastCheck": { "at": "…", "results": { "push-autonomy": { "state": "changed", "value": "yes", "reason": "" } } },
-  "items": [
-    { "key": "push-autonomy", "title": "26 个提交推到 origin/main",
-      "detail": "给 Agent 看的上下文…", 
-      "probe": { "kind": "git-contains", "repo": "dsh-agent-team-autonomy", "sha": "539a0e8" },
-      "snapshot": { "value": "no", "at": "2026-12-03T10:00:00Z" },
-      "verifiedAt": "2026-12-03T10:13:00Z", "verifiedBy": "agent",
-      "doneAt": null, "doneBy": null }
-  ]
-}
+{ "seq": 3, "key": "pozhang-mac", "title": "破障 Mac 版", "detail": "只给 Agent 读，面板不展开",
+  "probe": { "kind": "git-contains", "repo": "dsh-agent-team-autonomy", "sha": "abc123" },
+  "snapshot": { "value": "no", "at": "2026-12-03T...Z" },
+  "verifiedAt": "", "verifiedBy": "" }
 ```
 
-- 也接受裸数组（只有 items）。
-- `key` 短、唯一、人看得懂；面板只显示 key + title，不展开 detail。
-- `probe` 三种，全部本地毫秒级：`path`（present/absent）、`hash`（sha256 前 16 位/absent）、
-  `git-contains`（repo + sha → yes/no/absent，走 `git merge-base --is-ancestor`）。不给远端查询。
-- `probe` 可为空（纯签字类）：永远 `unverifiable`，只能人/Agent 手划，但 verifiedAt 到期照样报。
-- `snapshot` 是**基线**：机器只回答「和基线比变了没有」，永不下「算不算完成」的结论。
+- `seq` 待办序号（面板/心跳文案用的就是 `待办 #3`），`key` 是稳定主键。
+- `detail` 只给 Agent 读；面板只显示 `title`。
+- `verifiedAt` 是「人看过、确认这条还算数」的时间，超 7 天没复核 → `stale`。
 
-## 机器那趟（`lib/studio-open-items.js`）
+## probe（三种，全部本地毫秒级）
 
-`checkOpenItems(root, {now})`：
+| kind | 参数 | 取值 |
+| --- | --- | --- |
+| `path` | `path`（相对主仓根或绝对） | `present` / `absent` |
+| `hash` | `path` | sha256 前 16 位 / `absent` |
+| `git-contains` | `repo`、`sha` | `yes` / `no` / `absent`（`git merge-base --is-ancestor`） |
 
-- 与 `snapshot.value` 相同 → `unchanged`（不惊动任何人）
-- 不同 → `changed`（进 Agent 待确认队列）
-- probe 跑不动 → `unverifiable`，不划掉
+没有 probe（纯签字）→ 永远 `unverifiable`，但 `verifiedAt` 到期仍要报。
 
-**节流**（用户 m39440 / m39447）：
+机器只判三种：`unchanged` / `changed` / `unverifiable`（跑不动就说不确定，不划掉）。
 
-- `checkedAt` 3 小时（`CHECK_THROTTLE_MS`）内直接返回上次结果，一个 probe 都不碰；超期才真跑一遍并刷新 `checkedAt`。
-- 仓里有 RUNNING 单（正在干活）时整趟跳过，`checkedAt` 不动，沿用上次结果；等闲下来再跑。
-- 机器比对只搭已经发生的 `code_op heartbeat` / `messenger` 调用的车：不主动调度、不自己起定时器、不为「该核了」唤醒任何会话。
-- 手动重跑 = 删掉 `checkedAt`（或调用方传 `force:true`），不额外开工具口子。
+## 变了之后：必须看单台账
 
-`verifiedAt` 超 7 天（`STALE_MS`）→ `stale`，心跳与面板都要报出来。
+待办和单是挂在一起的。**单上带着待办信息**：
+
+```json
+{ "id": "42", "status": "DONE", "openRef": { "seq": 3, "key": "pozhang-mac", "part": "后端" } }
+```
+
+`openRef.part` 说明这一单做完待办里的哪一部分。用 `code_op set id=42 openRef={seq,key,part}` 登记。
+
+机器报 `changed` 之后按 `openRef.key` 找出所有关联单：
+
+| 关联单情况 | 标记 | 意思 |
+| --- | --- | --- |
+| 一条单都没有 | `noIssue` | 该开单了（提醒） |
+| 还有单不是 DONE | `inProgress` | 在飞，等 |
+| 全部 DONE | `readyToClear` | 单都合了，**提醒用户去面板点清理** |
+
+`readyToClear` **不会自动清** —— 清不清由用户验完自己决定。
+
+## 节奏与开关
+
+- 间隔读 `open-config.json` 的 `intervalHours`（缺省 6）；读不到/坏值回落常量，不抛。
+- `enabled:false` → 整趟跳过，一个 probe 都不跑。
+- 不看仓忙不忙：间隔到了就跑，有 RUNNING 单也照跑。
+- **只搭车**：只在已经发生的 `code_op heartbeat` / `messenger` 调用里跑，不主动调度、不自己起定时器、不为「该核了」唤醒任何会话。
+- 手动重跑 = 删掉 `open.json` 里的 `checkedAt`（或调用方传 `force:true`），不额外开工具口子。
+
+## 清理（只有用户验过才能清）
+
+两种路径，面板优先：
+
+1. **面板点一下**（首选：一次点击 = 我验过了 + 清掉）→ `verifyAndClearOpenItem`。
+2. 用户口头说清，Agent 跑命令 → 先 `verifyOpenItem`（用户已确认）再 `clearOpenItem`。
+
+没有 `verifiedAt` 就清 → 拒（`NOT_VERIFIED`）。机器/Agent 自己无权清。
+清除 = 从 `open.json` 移出，条目追加进 `open-archive.json`。
 
 ## 接线
 
-- 心跳（`lib/studio-heartbeat.js`）每次跑机器那趟（受节流），有 changed/stale 时多两行：
-  `待办 3：变了 1 · 挂太久 1` / `待办待核（detail 见 .coordinate/open.json）：key…`；
-  有 changed/stale 时即使没有在飞单也产报告（空闲豁免不吞待办）。
-- `live.json` 加 `openItems: {total, changed, unverified, stale, checkedAt, items[]}`，
-  由 `deriveLive` 只读上次比对缓存算出（不跑 probe）。
-- 信使汇总（`projectsDigest`）带出未安静项目的待办摘要。
+- **心跳**：`runHeartbeat` 里搭车跑 `checkOpenItems`（固定间隔，不看仓忙），多报两行：
+  - `待办 N：变了 x · 单在飞 y · 该开单 z · 挂太久 s · 核不了 u`
+  - `待办 #3 \`pozhang-mac\` 的单已经合了，去面板点一下清理（比你让我跑命令快）`
+- **live.json**：`openItems: { total, changed, readyToClear, unverified, stale, checkedAt, items }`；
+  `items` 按 changed(readyToClear 优先) > stale > 其余按 seq 排序，取前 8。面板靠 `checkedAt` 显示「上次机器比对：X 小时前」。
+- **信使 digest**：有变化时带一行 `openItemsText`。
 
-## Agent 那趟
+## Agent 侧流程
 
-心跳报出 changed / stale 时，Agent 才去 `read open.json` 取 `detail` 批量核一遍，
-回写 `verifiedAt` / `verifiedBy:"agent"` / 新 `snapshot`；完成则写 `doneAt`。
-用户面板（B 单）只读 + 「还作数」「已完成」两个按钮。
+1. 开始长任务时把「还剩什么」写进 `open.json`（`seq` + `key` + `title` + `detail` + `probe` + `snapshot`）。
+2. 拆单时用 `openRef` 把单挂到对应待办上。
+3. 心跳报「变了」→ 看 `detail`、看关联单状态；单都合了就让用户去面板清理，不要自己清。
+4. 用户认可某条仍有效 → `verifyOpenItem` 记下 `verifiedAt`（把 stale 计时归零）。
+
+## 已知上限
+
+`open.json` 是读-改-写整份文件，无文件锁/CAS（`lib/studio-open-items.js` 上有 `ponytail:` 注释）。
+写回只改机器那个字段、条目更新按 key merge，窗口很小；真要挡并发就上文件锁或单写者队列。

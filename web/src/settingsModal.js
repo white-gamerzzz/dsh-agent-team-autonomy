@@ -9,11 +9,15 @@ import { loadSettings, saveSettings, onSettingsChange } from './settings.js';
 
 const h = React.createElement;
 
-// 与 App.jsx 的 HostModalBackdrop 同构，但直接引 CSS、不回 App.jsx，避免循环 import
+// 与 App.jsx 的 HostModalBackdrop 同构，但直接引 CSS、不回 App.jsx，避免循环 import。
+// Container 必须是 Backdrop 的子节点：写成兄弟会走 RAC 的 standalone overlay 分支，进不了宿主 root。
 function Backdrop(props) {
-  const root = useHostModal(hostModalCss);
-  if (!root) return null;
-  return h(Modal.Backdrop, { ...props, UNSTABLE_portalContainer: root });
+  const modal = useHostModal(hostModalCss);
+  if (modal === null) return null;
+  const blocked = modal.root && !modal.isTop;
+  return h(Modal.Backdrop, { ...props, UNSTABLE_portalContainer: modal.root,
+    isDismissable: blocked ? false : props.isDismissable,
+    isKeyboardDismissDisabled: blocked || props.isKeyboardDismissDisabled });
 }
 
 function Toggle({ label, hint, checked, onChange }) {
@@ -35,7 +39,7 @@ function Choice({ name, value, onChange, options }) {
 }
 
 // 输入中间态（清空 / 越界）只留在本地 draft，合法值才回写存储；
-// 失焦时仍非法就退回已保存值，免得 normalize 把光标弹回默认 6
+// 非法中间态不落库，显示值由 react-stately commit 钳制，normalize 兜底
 function Num({ label, hint, value, min, max, onChange }) {
   const [draft, setDraft] = React.useState(value);
   React.useEffect(() => { setDraft(value); }, [value]);
@@ -44,9 +48,8 @@ function Num({ label, hint, value, min, max, onChange }) {
     h('div', null,
       h('b', null, label),
       hint ? h('span', null, hint) : null),
-    h(NumberField, { value: Number.isFinite(draft) ? draft : NaN, minValue: min, maxValue: max, step: 1,
-      onChange: (v) => { setDraft(v); if (legal(v)) onChange(Math.round(v)); },
-      onBlur: () => { if (!legal(draft)) setDraft(value); } },
+    h(NumberField, { 'aria-label': label, value: Number.isFinite(draft) ? draft : NaN, minValue: min, maxValue: max, step: 1,
+      onChange: (v) => { setDraft(v); if (legal(v)) onChange(Math.round(v)); } },
       h(NumberField.Group, null,
         h(NumberField.DecrementButton, null, '−'),
         h(NumberField.Input, null),
@@ -59,25 +62,31 @@ export function SettingsModal({ onClose }) {
   const patch = (fn) => setCfg(saveSettings(fn(cfg)));
 
   return h(Modal.Root, { isOpen: true, onOpenChange: (open) => { if (!open) onClose(); } },
-    h(Backdrop, { className: 'gh-modal-backdrop' }),
-    h(Modal.Container, { className: 'gh-modal-container' },
-      h(Modal.Dialog, { className: 'gh-dialog settings-dialog', 'aria-label': '设置 · 界面偏好' },
-        h(Modal.Header, null,
-          h(Modal.Heading, null, '设置 · 界面偏好'),
-          h(Modal.CloseTrigger, { 'aria-label': '关闭设置' }, '×')),
-        h(Modal.Body, { className: 'gh-dialog-body' },
-          h('div', { className: 'settings-group' },
-            h('h3', null, '待办悬浮窗'),
-            h(Toggle, { label: '启用待办悬浮窗', hint: '在面板上常驻待办入口', checked: cfg.todoFloat.enabled, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, enabled: v } })) }),
-            h(Toggle, { label: '随工作室启动', checked: cfg.todoFloat.autostart, onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, autostart: v } })) })),
-          h('div', { className: 'settings-group' },
-            h('h3', null, '待办检查'),
-            h(Choice, { name: '角标规则', value: cfg.openItems.badgeRule, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, badgeRule: v } })),
-              options: [{ value: 'attention', label: '只数需人工项' }, { value: 'all', label: '数全部待办' }] }),
-            h(Num, { label: '检查间隔（小时）', hint: '1–72 小时', value: cfg.openItems.intervalHours, min: 1, max: 72, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, intervalHours: v } })) }),
-            h(Choice, { name: '排序方式', value: cfg.openItems.sortMode, onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, sortMode: v } })),
-              options: [{ value: 'auto', label: '自动（按风险）' }, { value: 'manual', label: '手动（保持原序）' }] })),
-          h('div', { className: 'settings-group' },
-            h('h3', null, '界面'),
-            h(Toggle, { label: '显示 issue 关联', checked: cfg.ui.showIssueLinks, onChange: (v) => patch((c) => ({ ui: { ...c.ui, showIssueLinks: v } })) }))))));
+    h(Backdrop, { className: 'gh-modal-backdrop', isDismissable: true },
+      h(Modal.Container, { className: 'gh-modal-container' },
+        h(Modal.Dialog, { className: 'gh-dialog settings-dialog', 'aria-label': '设置 · 界面偏好' },
+          h(Modal.Header, null,
+            h(Modal.Heading, null, '设置 · 界面偏好'),
+            h(Modal.CloseTrigger, { 'aria-label': '关闭设置' }, '×')),
+          h(Modal.Body, { className: 'gh-dialog-body' },
+            h('div', { className: 'settings-group' },
+              h('h3', null, '待办悬浮窗'),
+              h(Toggle, { label: '启用待办悬浮窗', hint: '在面板上常驻待办入口', checked: cfg.todoFloat.enabled,
+                onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, enabled: v } })) }),
+              h(Toggle, { label: '随工作室启动', checked: cfg.todoFloat.autostart,
+                onChange: (v) => patch((c) => ({ todoFloat: { ...c.todoFloat, autostart: v } })) })),
+            h('div', { className: 'settings-group' },
+              h('h3', null, '待办检查'),
+              h(Choice, { name: '角标规则', value: cfg.openItems.badgeRule,
+                onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, badgeRule: v } })),
+                options: [{ value: 'attention', label: '只数需人工项' }, { value: 'all', label: '数全部待办' }] }),
+              h(Num, { label: '检查间隔（小时）', hint: '1–72 小时', value: cfg.openItems.intervalHours, min: 1, max: 72,
+                onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, intervalHours: v } })) }),
+              h(Choice, { name: '排序方式', value: cfg.openItems.sortMode,
+                onChange: (v) => patch((c) => ({ openItems: { ...c.openItems, sortMode: v } })),
+                options: [{ value: 'auto', label: '自动（按风险）' }, { value: 'manual', label: '手动（保持原序）' }] })),
+            h('div', { className: 'settings-group' },
+              h('h3', null, '界面'),
+              h(Toggle, { label: '显示 issue 关联', checked: cfg.ui.showIssueLinks,
+                onChange: (v) => patch((c) => ({ ui: { ...c.ui, showIssueLinks: v } })) }))))))));
 }

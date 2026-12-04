@@ -295,7 +295,12 @@ export default function App({ boot }) {
     try { localStorage.setItem('code-studio.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
     /* 换仓库时清掉旧选中，报告不再串仓（除非调用方指定了该仓的首个 issue） */
     if (firstId) pickSel(firstId); else pickSel('');
-    try { if (dir && window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, location.origin); } catch { /* 跨域忽略 */ }
+    /* 视图切换由宿主（BH 侧栏）掌握：进监控、回列表都只发消息，iframe 自己不跳转 */
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: dir ? 'cs-open-monitor' : 'cs-show-repos' }, location.origin);
+      }
+    } catch { /* 跨域忽略 */ }
   };
 
   const act = useCallback(async (op, extra, opts) => {
@@ -472,6 +477,10 @@ export default function App({ boot }) {
             </div>
             <Chip size="sm" variant="flat" className="pill">{monIssues.length + ' 个 issue'}</Chip>
           </div>
+          {/* 监控是仓库面板里的一屏：rail 在这种窄窗格里不渲染，给它留一条回列表的路 */}
+          {SOLO_MONITOR && (
+            <Button size="sm" variant="flat" className="chip" onPress={() => pickRepo('')}>← 仓库列表</Button>
+          )}
         </header>
         )}
 

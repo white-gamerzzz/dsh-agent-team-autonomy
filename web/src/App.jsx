@@ -217,10 +217,11 @@ const RAIL_BOT = [
   { id: 'rSettings', icon: '⚙', title: '设置' },
 ];
 
-/* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控。
+/* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控；
+   ?view=settings 渲染仓库列表并直接把设置浮层打开（左侧栏「设置」入口）。
    两个 iframe 同源共享 localStorage，选中的 issue 互相跟随。 */
 const VIEW = typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('view') || '') : '';
-const SOLO_REPOS = VIEW === 'repos';
+const SOLO_REPOS = VIEW === 'repos' || VIEW === 'settings';
 const SOLO_MONITOR = VIEW === 'monitor';
 
 export default function App({ boot }) {
@@ -233,7 +234,7 @@ export default function App({ boot }) {
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
   const [ghOpen, setGhOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(VIEW === 'settings');
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [openItems, setOpenItems] = useState(null);

@@ -217,10 +217,11 @@ const RAIL_BOT = [
   { id: 'rSettings', icon: '⚙', title: '设置' },
 ];
 
-/* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控。
+/* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控；
+   ?view=settings 渲染仓库列表并直接把设置浮层打开（左侧栏「设置」入口）。
    两个 iframe 同源共享 localStorage，选中的 issue 互相跟随。 */
 const VIEW = typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('view') || '') : '';
-const SOLO_REPOS = VIEW === 'repos';
+const SOLO_REPOS = VIEW === 'repos' || VIEW === 'settings';
 const SOLO_MONITOR = VIEW === 'monitor';
 
 export default function App({ boot }) {
@@ -233,7 +234,7 @@ export default function App({ boot }) {
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
   const [ghOpen, setGhOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(VIEW === 'settings');
   const [toastMsg, setToastMsg] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [openItems, setOpenItems] = useState(null);
@@ -294,7 +295,12 @@ export default function App({ boot }) {
     try { localStorage.setItem('code-studio.repo', dir || ''); } catch { /* 无痕模式忽略 */ }
     /* 换仓库时清掉旧选中，报告不再串仓（除非调用方指定了该仓的首个 issue） */
     if (firstId) pickSel(firstId); else pickSel('');
-    try { if (dir && window.parent && window.parent !== window) window.parent.postMessage({ type: 'cs-open-monitor' }, location.origin); } catch { /* 跨域忽略 */ }
+    /* 视图切换由宿主（BH 侧栏）掌握：进监控、回列表都只发消息，iframe 自己不跳转 */
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: dir ? 'cs-open-monitor' : 'cs-show-repos' }, location.origin);
+      }
+    } catch { /* 跨域忽略 */ }
   };
 
   const act = useCallback(async (op, extra, opts) => {
@@ -471,6 +477,10 @@ export default function App({ boot }) {
             </div>
             <Chip size="sm" variant="flat" className="pill">{monIssues.length + ' 个 issue'}</Chip>
           </div>
+          {/* 监控是仓库面板里的一屏：rail 在这种窄窗格里不渲染，给它留一条回列表的路 */}
+          {SOLO_MONITOR && (
+            <Button size="sm" variant="flat" className="chip" onPress={() => pickRepo('')}>← 仓库列表</Button>
+          )}
         </header>
         )}
 

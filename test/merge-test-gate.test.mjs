@@ -12,8 +12,9 @@ import { mergeWorkspace } from '../lib/studio-dispatch.js';
 import { getIssue } from '../lib/studio-store.js';
 import { runCommand as rc } from '../lib/runner.js';
 
-/** 建一个真 git 仓库 + 副本 worktree（照 demo 的做法，git 走真 runner）。 */
-async function makeRepo(label) {
+/** 建一个真 git 仓库 + 副本 worktree（照 demo 的做法，git 走真 runner）。
+ *  targetScripts：先在主目录提交 package.json 再开副本 —— 副本改它才是 modify，合并不会 add/add 冲突。 */
+async function makeRepo(label, targetScripts = null) {
   const repo = mkdtempSync(join(tmpdir(), `cs-testgate-${label}-`));
   const g = async (cmd) => {
     const r = await rc(`git -C "${repo}" ${cmd}`, { timeoutMs: 60000 });
@@ -22,6 +23,7 @@ async function makeRepo(label) {
   };
   await g('init -q -b main');
   await g('-c user.name=t -c user.email=t@t commit --allow-empty -q -m init');
+  if (targetScripts) await commitTargetPackage(repo, targetScripts);
   // 副本放仓库外：放里面会被主树当成未跟踪文件，漂移闸会拦
   const wt = join(repo, '..', `${repo.split(/[\\/]/).pop()}-wt`);
   await g(`worktree add -q -b issue-69 "${wt}"`);
@@ -237,6 +239,86 @@ test('测试闸⑨：目标与副本脚本相同 → 仍走 npm test（不回归
     assert.equal(calls[0].opts.env, undefined, 'npm test 路径不注 env（保留 npm 生命周期环境）');
     assert.equal(res.ok, true, `应合并成功：${JSON.stringify(res)}`);
     assert.ok((res.note ?? '').includes('npm test 通过'), `回执应带通过注记：${res.note ?? ''}`);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+// #71：闸接管 npm（解析/执行/生命周期）。改写路径下 npm 忠于 cwd，副本永远能自选命令 —— 不能再委托它。
+test('测试闸⑩：目标 test 是 npm 系再派发型 → TEST_UNVERIFIED，一条命令都不跑', async () => {
+  const { repo, wt, issue } = await makeRepo('redispatch', { test: 'npm run test:unit' });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e ""' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, false, '再派发型目标脚本应拒合并');
+    assert.equal(res.code, 'TEST_UNVERIFIED', `错误码应为 TEST_UNVERIFIED：${res.code}`);
+    assert.ok((res.reason ?? '').includes('再派发'), `回执应说明再派发：${res.reason ?? ''}`);
+    assert.equal(calls.length, 0, `不该跑任何命令（npm 会读副本的 scripts）：${JSON.stringify(calls.map((c) => c.command))}`);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑪：目标有 pretest → 改写路径按 pretest → test 顺序跑原文', async () => {
+  const pre = 'node -e "process.exit(0)"';
+  const body = 'node -e "console.log(1)"';
+  const { repo, wt, issue } = await makeRepo('pretest', { pretest: pre, test: body });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(1)"' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, true, `应合并成功：${JSON.stringify(res)}`);
+    assert.deepEqual(calls.map((c) => c.command), [pre, body], `应按 pretest → test 顺序跑原文：${JSON.stringify(calls.map((c) => c.command))}`);
+    assert.ok(calls.every((c) => c.opts.cwd === wt), '每一段都跑在副本里');
+    const pathKey = Object.keys(calls[0].opts.env ?? {}).find((k) => k.toUpperCase() === 'PATH');
+    assert.ok(pathKey, '每段都应前置副本 node_modules/.bin');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑫：目标 posttest 失败 → TEST_FAILED，回执点名 posttest', async () => {
+  const post = 'node -e "process.exit(1)"';
+  const { repo, wt, issue } = await makeRepo('postfail', { test: 'node -e ""', posttest: post });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(0)"' } }));
+    const calls = [];
+    // 只有 posttest 红：按调用序给结果，test 段必须先绿，否则测不到 posttest。
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => (calls.length === 1
+        ? { code: 0, timedOut: false, stdout: 'test ok\n', stderr: '' }
+        : { code: 1, timedOut: false, stdout: 'post broke\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, false, 'posttest 没过不该合并（npm 语义 fail-closed）');
+    assert.equal(res.code, 'TEST_FAILED', `错误码应为 TEST_FAILED：${res.code}`);
+    assert.ok((res.reason ?? '').includes('posttest'), `回执应点名 posttest：${res.reason ?? ''}`);
+    assert.deepEqual(calls.map((c) => c.command), ['node -e ""', post], 'test 之后才跑 posttest');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑬：npm 系 pretest（npm run build）→ TEST_UNVERIFIED，不执行', async () => {
+  const { repo, wt, issue } = await makeRepo('prebuild', { pretest: 'npm run build', test: 'node -e ""' });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(0)"' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, false, 'npm 系 pretest 应拒合并');
+    assert.equal(res.code, 'TEST_UNVERIFIED', `错误码应为 TEST_UNVERIFIED：${res.code}`);
+    assert.ok((res.reason ?? '').includes('再派发'), `回执应说明再派发：${res.reason ?? ''}`);
+    assert.equal(calls.length, 0, '不该跑任何命令');
   } finally {
     cleanup(repo);
   }

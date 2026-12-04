@@ -350,3 +350,26 @@ test('测试闸⑭：npm 系再派发藏在命令中段（&& / ; / |）也要拒
     cleanup(repo);
   }
 });
+
+test('测试闸⑮：未改写路径也拒再派发 —— 副本只改 test:unit 不改 test 也能假绿', async () => {
+  // 主干 test 是 `npm run test:unit`，副本把 test 保持一字不差（rewritten=false，旧实现在这里直接跑 npm test
+  // 零检查），只把 test:unit 重定义成 process.exit(0)。npm 忠于 cwd，照样假绿 —— 守卫必须在选路径之前。
+  const { repo, wt, issue } = await makeRepo('delegate-same', { test: 'npm run test:unit', 'test:unit': 'node --test' });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({
+      name: 'x',
+      scripts: { test: 'npm run test:unit', 'test:unit': 'node -e "process.exit(0)"' },
+    }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, false, '未改写路径的再派发也应拒合并');
+    assert.equal(res.code, 'TEST_UNVERIFIED', `错误码应为 TEST_UNVERIFIED：${res.code}`);
+    assert.ok((res.reason ?? '').includes('再派发'), `回执应说明再派发：${res.reason ?? ''}`);
+    assert.equal(calls.length, 0, `不该跑任何命令：${JSON.stringify(calls.map((c) => c.command))}`);
+  } finally {
+    cleanup(repo);
+  }
+});

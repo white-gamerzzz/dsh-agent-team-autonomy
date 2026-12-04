@@ -13,6 +13,8 @@ const BOT = { session: { header: { id: 'botharness-82d03e76-2cb5-453d-8b03-a436e
 function makeGate(issues, agent = BOT) {
   const dir = mkdtempSync(join(tmpdir(), 'gate-bot-'));
   mkdirSync(join(dir, '.coordinate'));
+  // agent 可以是函数：需要拿 dir（例如把会话 cwd 设成仓库根）时用。
+  const who = typeof agent === 'function' ? agent(dir) : agent;
   let handler;
   createToolGate({
     ctx: { on: (name, fn) => { handler = fn; return () => {}; } },
@@ -20,7 +22,7 @@ function makeGate(issues, agent = BOT) {
     loadIssues: async () => ({ issues }),
     repoRoots: () => [tmpdir()],
   });
-  const run = (name, args) => handler({ name, arguments: args, agent }, () => ({ kind: 'allow' }));
+  const run = (name, args) => handler({ name, arguments: args, agent: who }, () => ({ kind: 'allow' }));
   return { dir, run };
 }
 
@@ -121,4 +123,43 @@ test('副本会话的相对路径：放行/拒绝都记一行，目标是按副�
   } finally {
     unmarkChild('botharness-child-60');
   }
+});
+
+// ---- #60 复审三条 ----
+
+const CHILD = { session: { header: { id: 'botharness-child-60' } } };
+
+test('副本会话用绝对路径 + `..` 越界 → deny（不能靠前缀比较蒙过去）', async () => {
+  const { dir, run } = makeGate([], CHILD);
+  markChild('botharness-child-60', { role: 'worker', label: 'issue:7', worktree: dir });
+  try {
+    const out = await run('write', { file_path: `${dir}/../../../lib/evil.js`, content: '' });
+    assert.equal(out.kind, 'deny', '绝对路径未归一 = 越界放行');
+    assert.match(out.reason, /越界/);
+    assert.equal(logLines(dir).length, 1);
+  } finally {
+    unmarkChild('botharness-child-60');
+  }
+});
+
+test('未登记会话的相对路径按会话 cwd 解析：在飞单写域内 → deny', async () => {
+  const { dir, run } = makeGate(
+    [{ id: '42', title: '改闸', status: 'RUNNING', write_scope: ['lib/**'] }],
+    (d) => ({ session: { header: { id: 'botharness-bot-cwd', cwd: d } } }),
+  );
+  const out = await run('write', { file_path: 'lib/a.js', content: '' });
+  assert.equal(out.kind, 'deny', '相对路径漏判 = 写域形同虚设');
+  assert.match(out.reason, /#42/);
+  // 同一文件用绝对路径写，结论必须一致。
+  const abs = await run('write', { file_path: join(dir, 'lib/a.js'), content: '' });
+  assert.equal(abs.kind, 'deny');
+});
+
+test('target 里的换行/制表符被压平：日志仍是 6 段，伪造不出 allow 行', async () => {
+  const { dir, run } = makeGate([]);
+  await run('write', { file_path: `${dir}/docs/a\nb\tc.md`, content: '' });
+  const lines = logLines(dir);
+  assert.equal(lines.length, 1, '一个换行不能变成两行');
+  assert.equal(lines[0].length, 6, '制表符不能多出字段');
+  assert.equal(lines[0][1], 'allow');
 });

@@ -44,6 +44,12 @@ async function makeRepo(label) {
   return { repo, wt, issue, gate };
 }
 
+/** 副本建在 repo 外，收尾要两个一起删，否则每条测试在 tmpdir 留一个 -wt。 */
+function cleanup(repo) {
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(join(repo, '..', `${repo.split(/[\\/]/).pop()}-wt`), { recursive: true, force: true });
+}
+
 test('测试闸①：npm test 通过 → 继续合并，回执带通过注记', async () => {
   const { repo, wt, issue, gate } = await makeRepo('pass');
   try {
@@ -56,7 +62,7 @@ test('测试闸①：npm test 通过 → 继续合并，回执带通过注记', 
     assert.ok((res.note ?? '').includes('npm test 通过'), `回执应带通过注记：${res.note ?? ''}`);
     assert.ok(readFileSync(join(repo, 'src.txt'), 'utf8').includes('CHANGED'), '改动已落地');
   } finally {
-    rmSync(repo, { recursive: true, force: true });
+    cleanup(repo);
   }
 });
 
@@ -73,7 +79,7 @@ test('测试闸②：npm test 失败 → TEST_FAILED 拒合并，回执含输出
     assert.ok((res.reason ?? '').includes('not ok 1 - src'), `回执应带输出尾部：${res.reason ?? ''}`);
     assert.ok(!existsInRepo(repo, 'src.txt') || !readFileSync(join(repo, 'src.txt'), 'utf8').includes('CHANGED'), '未落地');
   } finally {
-    rmSync(repo, { recursive: true, force: true });
+    cleanup(repo);
   }
 });
 
@@ -91,7 +97,7 @@ test('测试闸③：副本没有 test 脚本 → 跳过不拒（TEST_SKIPPED）
     assert.equal(calls.length, 0, '不该跑 npm test');
     assert.ok((res.note ?? '').includes('TEST_SKIPPED'), `回执应记 TEST_SKIPPED：${res.note ?? ''}`);
   } finally {
-    rmSync(repo, { recursive: true, force: true });
+    cleanup(repo);
   }
 });
 
@@ -109,7 +115,7 @@ test('测试闸④：skipTest=true → 跳过测试闸且账本留痕 testSkip',
     assert.ok(row?.testSkip?.at, `账本应记 testSkip：${JSON.stringify(row?.testSkip)}`);
     assert.equal(row.testSkip.reason, 'requested');
   } finally {
-    rmSync(repo, { recursive: true, force: true });
+    cleanup(repo);
   }
 });
 
@@ -134,6 +140,41 @@ test('测试闸⑤：超时 / spawn 失败 → TEST_UNVERIFIED，不静默放行
     assert.ok((eperm.reason ?? '').includes('EPERM'), `回执应带 spawn 错误：${eperm.reason ?? ''}`);
     assert.ok(!existsInRepo(repo, 'src.txt') || !readFileSync(join(repo, 'src.txt'), 'utf8').includes('CHANGED'), '未落地');
   } finally {
-    rmSync(repo, { recursive: true, force: true });
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑥：副本删掉 scripts.test 不能自跳闸 —— 脚本定义从合并目标读', async () => {
+  const { repo, wt, issue, gate } = await makeRepo('nokill');
+  try {
+    // 主目录（合并目标）有 test 脚本，副本把它删了：待合并的代码不能自己决定这道闸跑不跑。
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e ""' } }));
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'true' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: gate(() => ({ code: 1, timedOut: false, stdout: 'not ok 1 - killed\n', stderr: '' }), calls),
+    });
+    assert.equal(calls.length, 1, '删掉 scripts.test 仍应跑闸（脚本从合并目标读）');
+    assert.equal(res.ok, false, '测试红着不该合并');
+    assert.equal(res.code, 'TEST_FAILED', `错误码应为 TEST_FAILED：${res.code}`);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑦：合并目标没有、副本新增了 test 脚本 → 仍然跑（新加测试的仓库不跳闸）', async () => {
+  const { repo, wt, issue, gate } = await makeRepo('addnew');
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e ""' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: gate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(calls.length, 1, '副本新增的 test 脚本应被执行');
+    assert.equal(res.ok, true, `应合并成功：${JSON.stringify(res)}`);
+  } finally {
+    cleanup(repo);
   }
 });

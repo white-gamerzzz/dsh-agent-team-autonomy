@@ -10,7 +10,7 @@ import { Switch } from '@heroui/react/switch';
 import { createGrowthTree, buildRounds } from './pixel/growthTree.js';
 import { createTimeline } from './pixel/timeline.js';
 import { useHostModal } from './hostModal.js';
-import { SettingsModal } from './settingsModal.js';
+import { SettingsModal, SettingsPanel } from './settingsModal.js';
 import { loadSettings, onSettingsChange } from './settings.js';
 import { mountOpenItemsFloat } from './openItemsFloat.js';
 import { parseInline, parseReport } from './report.js';
@@ -359,7 +359,10 @@ export default function App({ boot }) {
     return map;
   }, [issues]);
 
+  /* BH 里每个面板都是独立 iframe，iframe 内的浮层出不了自己的框（会重复出现在每个面板里）。
+     要「浮在所有面板之上」得做宿主级注入（lib/client.js），本期不做：只留 DSH 独立页。 */
   useEffect(() => {
+    if (VIEW !== '') return undefined;
     if (!uiSettings.todoFloat.enabled) {
       if (floatRef.current) { floatRef.current.destroy(); floatRef.current = null; }
       return undefined;
@@ -437,17 +440,11 @@ export default function App({ boot }) {
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
   const headTitle = repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '代码总编');
 
-  /* BH bot 设置对话框里的一页：只渲染设置本体，不带仓库列表、不开外壳。
-     关掉浮层后不能留白板——给一个重开按钮。 */
+  /* BH bot 设置对话框里的一页：直接内联渲染设置本体，不起浮层、不开外壳。 */
   if (SOLO_SETTINGS) {
     return (
       <div className="app solo-settings">
-        {settingsOpen ? <SettingsModal onClose={() => setSettingsOpen(false)} /> : (
-          <div className="empty">
-            设置已关闭{' '}
-            <Button size="sm" variant="flat" className="chip" onPress={() => setSettingsOpen(true)}>打开 Code Studio 设置</Button>
-          </div>
-        )}
+        <SettingsPanel />
       </div>
     );
   }

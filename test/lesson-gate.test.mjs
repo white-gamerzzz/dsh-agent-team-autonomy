@@ -1,7 +1,7 @@
 // #72 教训必须声明归宿：@gate 指向真实判据、@nongate 自动落规则（带额度）、无归宿只计数。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addKnowledge, auditKnowledge, KNOWLEDGE_FILE } from '../lib/studio-knowledge.js';
@@ -176,6 +176,41 @@ test('注入预算：只有手工规则且自己就超预算 → 显式告警「
     // 一条都没少。
     assert.equal(loadRules(ws).rules.length, before);
     assert.equal(listRules(ws).rules.length, before);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('记忆根归一：仓库是工作区子目录时，知识条目与自动规则都落在工作区根（不是子仓）', async () => {
+  // 场景：<ws>/.coordinate 存在，<ws>/sub 自己没有 .coordinate。
+  // addKnowledge 内部会 resolveMemoryRootDir，addRule 不会 —— 采集入口不统一就会分叉：
+  // 自动规则写进 <sub>/.coordinate，工作区根的注入路径永远读不到，@nongate 静默空转。
+  const ws = tmpWs();
+  try {
+    const sub = join(ws, 'sub');
+    mkdirSync(sub, { recursive: true });
+    const r = await harvestAndStore(sub, {
+      text: EXPERIENCE_LINE('子仓场景的主观经验 @nongate:机器判不了'),
+      issue: '72',
+      role: 'worker',
+      repos: ['lib'],
+      folders: ['lib'],
+    });
+    assert.equal(r.added, 1);
+    assert.equal(r.rulesAdded, 1);
+
+    // 1) 规则落在工作区根
+    const ruleDoc = JSON.parse(readFileSync(join(ws, '.coordinate', 'memory', 'rules.json'), 'utf8'));
+    assert.equal(ruleDoc.rules.filter(isAutoRule).length, 1);
+    assert.equal(ruleDoc.rules[0].source, 'lesson:72');
+    assert.equal(loadRules(ws).rules.filter(isAutoRule).length, 1);
+
+    // 2) 子仓没被凭空造出 .coordinate
+    assert.equal(existsSync(join(sub, '.coordinate')), false, '子仓不该长出 .coordinate');
+
+    // 3) 知识条目也落在工作区根
+    const kDoc = JSON.parse(readFileSync(join(ws, '.coordinate', 'memory', 'knowledge.json'), 'utf8'));
+    assert.equal(kDoc.items.length, 1);
+    assert.equal(kDoc.items[0].nongate, '机器判不了');
+    assert.equal(existsSync(join(sub, '.coordinate', 'memory', 'knowledge.json')), false);
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 

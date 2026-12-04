@@ -217,12 +217,13 @@ const RAIL_BOT = [
   { id: 'rSettings', icon: '⚙', title: '设置' },
 ];
 
-/* BH 双面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控；
-   ?view=settings 渲染仓库列表并直接把设置浮层打开（左侧栏「设置」入口）。
-   两个 iframe 同源共享 localStorage，选中的 issue 互相跟随。 */
+/* BH 面板模式：?view=repos 只渲染仓库列表；?view=monitor 只渲染监控；
+   ?view=settings 只渲染设置本体（挂进 BH bot 设置对话框的一页）。
+   各 iframe 同源共享 localStorage，选中的 issue 互相跟随。 */
 const VIEW = typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('view') || '') : '';
-const SOLO_REPOS = VIEW === 'repos' || VIEW === 'settings';
+const SOLO_REPOS = VIEW === 'repos';
 const SOLO_MONITOR = VIEW === 'monitor';
+const SOLO_SETTINGS = VIEW === 'settings';
 
 export default function App({ boot }) {
   const [snap, setSnap] = useState(null);
@@ -435,6 +436,21 @@ export default function App({ boot }) {
 
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
   const headTitle = repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '代码总编');
+
+  /* BH bot 设置对话框里的一页：只渲染设置本体，不带仓库列表、不开外壳。
+     关掉浮层后不能留白板——给一个重开按钮。 */
+  if (SOLO_SETTINGS) {
+    return (
+      <div className="app solo-settings">
+        {settingsOpen ? <SettingsModal onClose={() => setSettingsOpen(false)} /> : (
+          <div className="empty">
+            设置已关闭{' '}
+            <Button size="sm" variant="flat" className="chip" onPress={() => setSettingsOpen(true)}>打开 Code Studio 设置</Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={'app' + (sideCollapsed ? ' side-collapsed' : '') + (SOLO_REPOS ? ' solo-repos' : '') + (SOLO_MONITOR ? ' solo-monitor' : '')}>

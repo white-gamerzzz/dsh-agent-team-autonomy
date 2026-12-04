@@ -437,11 +437,17 @@ export default function App({ boot }) {
   const watchOn = !!(snap && snap.watch && snap.watch.enabled);
   const headTitle = repoMeta ? repoMeta.name : (repo ? repo.split(/[\\/]/).pop() : '代码总编');
 
-  /* BH bot 设置对话框里的一页：只渲染设置本体，不带仓库列表、不开外壳 */
+  /* BH bot 设置对话框里的一页：只渲染设置本体，不带仓库列表、不开外壳。
+     关掉浮层后不能留白板——给一个重开按钮。 */
   if (SOLO_SETTINGS) {
     return (
       <div className="app solo-settings">
-        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen ? <SettingsModal onClose={() => setSettingsOpen(false)} /> : (
+          <div className="empty">
+            设置已关闭{' '}
+            <Button size="sm" variant="flat" className="chip" onPress={() => setSettingsOpen(true)}>打开 Code Studio 设置</Button>
+          </div>
+        )}
       </div>
     );
   }

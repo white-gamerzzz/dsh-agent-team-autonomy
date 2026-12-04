@@ -74,7 +74,7 @@ export function SettingsPanel() {
   const set = (group, key) => (v) => setCfg(saveSettings({ [group]: { ...cfg[group], [key]: v } }));
 
   return h('div', { className: 'settings-panel' },
-    h('div', { className: 'settings-group' },
+    h('div', { className: 'settings-group', 'data-group': 'todoFloat' },
       h('h3', null, '待办悬浮窗'),
       h(Toggle, {
         label: '启用待办悬浮窗', hint: '在面板上常驻待办入口',
@@ -84,7 +84,7 @@ export function SettingsPanel() {
         label: '随工作室启动',
         checked: cfg.todoFloat.autostart, onChange: set('todoFloat', 'autostart'),
       })),
-    h('div', { className: 'settings-group' },
+    h('div', { className: 'settings-group', 'data-group': 'openItems' },
       h('h3', null, '待办检查'),
       h(Choice, {
         label: '角标规则', value: cfg.openItems.badgeRule, onChange: set('openItems', 'badgeRule'),
@@ -98,7 +98,7 @@ export function SettingsPanel() {
         label: '排序方式', value: cfg.openItems.sortMode, onChange: set('openItems', 'sortMode'),
         options: [{ value: 'auto', label: '自动（按风险）' }, { value: 'manual', label: '手动（保持原序）' }],
       })),
-    h('div', { className: 'settings-group' },
+    h('div', { className: 'settings-group', 'data-group': 'ui' },
       h('h3', null, '界面'),
       h(Toggle, {
         label: '显示 issue 关联',

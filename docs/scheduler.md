@@ -1,0 +1,56 @@
+# 调度：把 BotHarness assignment 绑到 issue 上
+
+`lib/studio-scheduler.js`（#61）与 `lib/studio-dispatch.js` 的 `bindExisting` 已经在主干，但它们需要一条消费路径才不空转。#64 补上了这两段：
+
+- `lib/index.js` 把 `bindExisting` 挂到 `dispatch.bindExisting`，`scheduler.capabilities().bind` 才有 `true`。
+- 新 op `bindAssignments`（`code_op op=bindAssignments`）负责「发现 assignment → 逐条绑定」。
+
+## 1. orchestrator 侧：标题约定
+
+`bindAssignments` 只认**标题开头**的显式标记，正文（或标题中段）提到 `#12` 的闲聊不算——避免把聊天误绑成派单。
+
+允许的写法（`N` 必须是数字）：
+
+| 写法 | 例子 |
+| --- | --- |
+| `issue #N` | `issue #12 登录接口 500` |
+| `issue:N` | `issue:12 登录接口 500` |
+| `[issue:N]` | `[issue:12] 登录接口 500` |
+| `[#N]` | `[#12] 登录接口 500` |
+| `#N` | `#12 登录接口 500` |
+
+所以 orchestrator 用 `create_assignment` 起 assignment 时，标题请写成上面任意一种开头。
+
+## 2. 为什么不能自动 spawn
+
+BH 的 assignment 只能由 orchestrator 的 run 调 `create_assignment` 创建（core 对非 orchestrator run 直接抛错）。本插件不伪造唤醒、不自己造 assignment——这既是契约，也是权限边界。所以没有「无人值守自动派单」这条腿：
+
+- 需要无人值守：用 agent 模式（`scheduler.spawn` 委托既有 `dispatchIssue`）。
+- Bot 模式：人类消息叫醒 orchestrator → 它建出 assignment → `bindAssignments` 把已存在的 assignment 会话绑到 issue（建/复用副本、写 `childId`、登记会话标记）。
+
+## 3. `bindAssignments` 怎么用
+
+```
+code_op op=bindAssignments work="<仓库路径或名字>" [dryRun=true]
+```
+
+- `work`：仓库（省略用会话工作区）。绑定按该仓库解析出的 `repoDir` 走，不写死当前会话 cwd。
+- `dryRun`：`true` 时只列出发现的 assignment，不绑定、不建副本。
+
+流程：
+
+1. `scheduler.discover(botSlug)` 列出 assignment，按标题前缀提取 issue 号。
+2. 逐条 `scheduler.bind({ id, repoDir }, sessionId)` → `dispatch.bindExisting`（幂等：同会话重绑返回 `reused`）。
+3. 汇总 `发现 n / 已绑 m / 跳过 k`，跳过原因带机器码（`CHILD_CONFLICT`、`ISSUE_CLOSED`、`NO_ISSUE` 等）。
+
+`botSlug` 的来源：
+
+1. 插件配置 `botSlug`；
+2. 否则问 `ctx.get('botharness')` 的已注册 bot 列表（`listBots`/`bots`）。
+
+两者都拿不到时如实返回 `NO_BOT_SLUG`，不猜、不崩。没有 botharness 服务时返回 `UNAVAILABLE`。
+
+## 4. 已知天花板
+
+- **一次性扫描**：`bindAssignments` 不常驻轮询，需要人去调（或由主管 Agent 在收件扫描后调）。要自动跟单，把 `bindAssignments` 挂到 watcher tick 里（`ponytail:` 注释已标出位置）。
+- 绑定只补登记，不改 issue 状态：状态流转仍由执行方 `code_op set status=...` 决定。

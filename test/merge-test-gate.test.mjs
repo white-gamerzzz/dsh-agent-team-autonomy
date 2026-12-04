@@ -178,3 +178,66 @@ test('测试闸⑦：合并目标没有、副本新增了 test 脚本 → 仍然
     cleanup(repo);
   }
 });
+
+/** 主目录（合并目标）写 package.json 并提交，否则漂移闸会拦。 */
+async function commitTargetPackage(repo, scripts) {
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', scripts }));
+  const r = await rc(`git -C "${repo}" add -A && git -C "${repo}" -c user.name=t -c user.email=t@t commit -q -m pkg`, { timeoutMs: 60000 });
+  if (r.code !== 0) throw new Error(`commit pkg => ${r.code} ${r.stderr}`);
+}
+
+/** 劫持除 git 以外的一切命令，收集到 calls。 */
+function commandGate(result, calls = []) {
+  return async (command, opts) => {
+    if (String(command).startsWith('git')) return rc(command, opts);
+    calls.push({ command, opts });
+    return result();
+  };
+}
+
+test('测试闸⑧：副本改写 scripts.test 不能自选测试命令 —— 改跑合并目标里的那句', async () => {
+  const { repo, wt, issue } = await makeRepo('rewrite');
+  try {
+    const target = 'node -e "process.exit(1)"';
+    await commitTargetPackage(repo, { test: target });
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(0)"' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 1, timedOut: false, stdout: 'not ok 1 - target\n', stderr: '' }), calls),
+    });
+    assert.equal(calls.length, 1, '测试闸应跑一次');
+    assert.equal(calls[0].command, target, `应改跑合并目标的脚本原文：${calls[0].command}`);
+    assert.notEqual(calls[0].command, 'npm test', '不能跑副本自选的 npm test');
+    assert.equal(calls[0].opts.cwd, wt, '仍跑在副本里');
+    const pathKey = Object.keys(calls[0].opts.env ?? {}).find((k) => k.toUpperCase() === 'PATH');
+    assert.ok(pathKey, `应前置副本 node_modules/.bin：${JSON.stringify(calls[0].opts.env)}`);
+    assert.ok(String(calls[0].opts.env[pathKey]).startsWith(join(wt, 'node_modules', '.bin')), 'PATH 首位是副本的 .bin');
+    assert.equal(res.ok, false, '目标脚本失败就不该合并');
+    assert.equal(res.code, 'TEST_FAILED', `错误码应为 TEST_FAILED：${res.code}`);
+    assert.ok((res.reason ?? '').includes(target), `回执应说明跑的是目标脚本：${res.reason ?? ''}`);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑨：目标与副本脚本相同 → 仍走 npm test（不回归）', async () => {
+  const { repo, wt, issue } = await makeRepo('same');
+  try {
+    const script = 'node -e ""';
+    await commitTargetPackage(repo, { test: script });
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: script } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(calls.length, 1, 'npm test 被跑了一次');
+    assert.equal(calls[0].command, 'npm test', `脚本相同时不该改跑原文：${calls[0].command}`);
+    assert.equal(calls[0].opts.env, undefined, 'npm test 路径不注 env（保留 npm 生命周期环境）');
+    assert.equal(res.ok, true, `应合并成功：${JSON.stringify(res)}`);
+    assert.ok((res.note ?? '').includes('npm test 通过'), `回执应带通过注记：${res.note ?? ''}`);
+  } finally {
+    cleanup(repo);
+  }
+});

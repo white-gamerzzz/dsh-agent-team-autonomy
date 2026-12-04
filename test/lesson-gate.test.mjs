@@ -214,6 +214,58 @@ test('记忆根归一：仓库是工作区子目录时，知识条目与自动�
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 
+test('旧存量条目首次收到 @nongate：合并命中也要落规则，否则有归宿却没规则、注入里看不见', async () => {
+  const ws = tmpWs();
+  try {
+    // 无后缀时期入库的存量条目（现有 100+ 条都是这个形态）。
+    await addKnowledge(ws, {
+      rule: '新旧条目合并时归宿必须一起生效',
+      repos: ['lib'],
+      source: { issue: '70', role: 'worker' },
+    });
+    // 同一句带 @nongate 再走采集：文本一致 → addKnowledge 必然合并（merged=true）。
+    // 不传 folders：tags 两边都为空才走「都空则跳过」分支；一边空一边有按无交集算，合并不上。
+    const r = await harvestAndStore(ws, {
+      text: EXPERIENCE_LINE('新旧条目合并时归宿必须一起生效 @nongate:机器判不了该不该合并'),
+      issue: '72',
+      role: 'worker',
+      repos: ['lib'],
+    });
+    assert.equal(r.merged, 1, '用例前提：命中存量条目并合并');
+    assert.equal(r.added, 0);
+    assert.equal(r.rulesAdded, 1, '合并命中也必须落规则');
+
+    const ruleDoc = JSON.parse(readFileSync(join(ws, '.coordinate', 'memory', 'rules.json'), 'utf8'));
+    const auto = ruleDoc.rules.filter(isAutoRule);
+    assert.equal(auto.length, 1);
+    assert.equal(auto[0].source, 'lesson:72');
+    assert.equal(auto[0].text, '新旧条目合并时归宿必须一起生效');
+    // 归宿确实回填到了条目上（合并分支的补挂逻辑）。
+    const kDoc = JSON.parse(readFileSync(join(ws, '.coordinate', 'memory', 'knowledge.json'), 'utf8'));
+    assert.equal(kDoc.items.length, 1);
+    assert.equal(kDoc.items[0].nongate, '机器判不了该不该合并');
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('手工超预算告警里的「共 N 条」是工作区真实总数，不是 maxRules 截断后的条数', () => {
+  const ws = tmpWs();
+  try {
+    // 20 条手工规则，每条写满 MAX_TEXT。
+    const total = 20;
+    for (let i = 0; i < total; i++) {
+      addRule(ws, { text: `手工${i}${'规'.repeat(MAX_TEXT)}`.slice(0, MAX_TEXT), source: 'chat' });
+    }
+    assert.equal(loadRules(ws).rules.length, total);
+    // 调用方只要 11 条：这 11 行自己就超预算 → 出告警，但「共 N 条」必须是 20 不是 11。
+    const section = rulesSectionText(ws, { maxRules: 11 });
+    assert.ok(section.length > SECTION_MAX_CHARS, '用例前提：截断后的 11 行自己就超预算');
+    const m = section.match(/工作区规则共 (\d+) 条/);
+    assert.ok(m, '缺少手工超预算告警');
+    assert.equal(Number(m[1]), total, `告警说共 ${m[1]} 条，真实是 ${total} 条`);
+    assert.notEqual(Number(m[1]), 11);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
 test('总量 MAX_RULES 超限时自动规则先于手工规则滚档（同类按 createdAt 最老先走）', () => {
   const ws = tmpWs();
   try {

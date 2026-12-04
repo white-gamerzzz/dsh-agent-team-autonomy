@@ -426,6 +426,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
   - `CONSTRAINT_FAILED`：`loadConstraints(主仓)` 取规则后对副本跑 `checkDiff(worktree, { scope: issue.write_scope, declaredDeletes, constraints })`，`verdict === 'FAIL'` 即拒，`formatReport` 全文进回执。`WARN` 放行，但报告并入合并回执。**规则只从合并目标读**，副本里的 `docs/constraints.md` 改不动本次判定，只多出一条 `constraint-rules-modified` 告警。
   - `CONSTRAINT_UNVERIFIED`：`verdict === 'UNKNOWN'`（`git diff` 跑不动，或基分支解析不出——此时不退 `HEAD`，空 diff 会静默 PASS）且没传 `skipAudit`。**判不了 ≠ 通过**，静默放行等于闸门不存在，所以这里拒并给出口：人工确认后 `skipAudit=true`（账本记 `auditSkip.reason='requested'`）。
   - 判据拒绝时若单原本停在 `APPROVING`，一并退回 `REVIEW` 并在回执里说明：否则「修好判据再合」会被粘滞判断再拦一次，而回执看不出为什么。`approving` 字段保留原样，放了什么行仍可查。
+  - `TEST_FAILED`（S4d）：测试闸在判据闸之后、`USER_DRIFT` 之前，跑的是**副本**里的 `npm test`（读副本 `package.json` 的 `scripts.test`）——副本才是待合并的代码，不许退回主目录跑。非 0 退出拒合并，回执带输出尾部（`runner.tail`）；副本没有 `test` 脚本跳过不拒（回执记 `TEST_SKIPPED`）；超时（上限 10 分钟）或 spawn 失败按 `TEST_UNVERIFIED` 拒——与判据闸同一语义：判不了 ≠ 通过。显式出口 `skipTest=true`（账本记 `testSkip.reason='requested'`）。
 
 #### 6.7.2 放行判定纯函数（S4c）
 

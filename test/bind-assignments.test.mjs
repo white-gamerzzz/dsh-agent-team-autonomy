@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { createTools } from '../lib/tools.js';
 import { createScheduler } from '../lib/studio-scheduler.js';
 
-function makeTools({ scheduler, botSlug = 'b1' }) {
+function makeTools({ scheduler, botSlug = 'b1', ctx }) {
   return createTools({
     workDir: () => '/repo',
     getScheduler: () => scheduler,
     config: { botSlug },
+    ctx,
   });
 }
 
@@ -29,6 +30,19 @@ test('拿不到 botSlug 且 botharness 不报 bot 列表 → NO_BOT_SLUG', async
   const res = await opRegistry.run('bindAssignments', {}, { dir: '/repo', exec: {} });
   assert.equal(res.ok, false);
   assert.equal(res.data?.code, 'NO_BOT_SLUG');
+});
+
+test('bot 列表走 core.registry.list()，取 slug 后逐 bot discover', async () => {
+  const asked = [];
+  const core = {
+    registry: { list: () => [{ slug: 'tech-lead' }] },
+    listAssignments: (slug) => { asked.push(slug); return []; },
+  };
+  const scheduler = createScheduler({ kind: 'botharness', ctx: { get: () => core }, dispatch: { bindExisting: () => ({ ok: true }) } });
+  const { opRegistry } = makeTools({ scheduler, botSlug: '', ctx: { get: (k) => (k === 'botharness' ? core : undefined) } });
+  const res = await opRegistry.run('bindAssignments', { dryRun: true }, { dir: '/repo', exec: {} });
+  assert.notEqual(res.data?.code, 'NO_BOT_SLUG', res.text);
+  assert.deepEqual(asked, ['tech-lead']);
 });
 
 test('discover 五种标题前缀都识别；正文提到 #N 不算', async () => {

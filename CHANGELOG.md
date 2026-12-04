@@ -22,6 +22,8 @@
   已知边界（有意不覆盖）：跨行模板字面量、`+` 字符串拼接、经别名包装后的间接调用。
 - #69：合并闸自动跑 `npm test`（`skipTest` 显式出口）。`mergeWorkspace` 在判据闸之后、`USER_DRIFT` 之前插测试闸：读**副本** `package.json` 的 `scripts.test`，在副本里跑 `npm test`（`runCommand` 注入，超时上限 10 分钟）——副本才是待合并的代码，不退回主目录。非 0 退出拒 `TEST_FAILED`（回执带 `runner.tail` 输出尾）；副本没有 `test` 脚本跳过不拒（回执记 `TEST_SKIPPED`）；超时 / spawn 失败按 `TEST_UNVERIFIED` 拒（判不了 ≠ 通过）。显式出口 `skipTest=true` 账本记 `testSkip.reason='requested'`。`code_merge` 与 `code_op {op:"merge"}` 两入口同走 `mergeWorkspace`，`ops.js` merge 参数表 + `web-server.js` 均放行 `skipTest`。测试 `test/merge-test-gate.test.mjs` 五条（通过续合 / 失败拒+输出尾 / 无脚本跳过 / skipTest 留痕 / 超时+spawn 失败 TEST_UNVERIFIED）。
 
+- #70：测试闸钉死测试命令来源 —— 副本改写 `scripts.test` 不能自选命令。`mergeWorkspace` 的测试闸改为同时读**合并目标**与**副本**的 `package.json`：目标有 test 脚本且副本非空改写时，直接改跑目标脚本**原文**（`cwd` 仍是副本——测的仍是待合并代码，但命令定义来自主干，副本 `node -e "process.exit(0)"` 假绿失效），并在副本 `env.PATH` 前置 `<副本>/node_modules/.bin`（保留 npm 脚本对本地 bin 的解析）；目标与副本脚本相同或副本删除脚本时照旧跑 `npm test`（保留 npm 生命周期环境，不回归）；目标没有脚本时只能信副本（已知上限，注释写明：新加测试的仓库不能永远跳闸）。回执 `note` 注记「test 脚本与合并目标不一致，改跑目标原文」。测试 `test/merge-test-gate.test.mjs` 补 ⑧⑨（改写 → 改跑目标原文且 TEST_FAILED、相同 → 仍 `npm test`）。
+
 ### Changed
 - 移除提示词注入（pozhang）：shim、降级 stub 与 /hz 命令一并删除，`lib/index.js` 不再引用 `@whitegamerzzz/dsh-plugin-pozhang`（中途曾有过「可选加载 + 降级 stub」的过渡实现，已随本次清理移除）。
   - 迁出：原仓 `pozhang/` 整目录（含 `assets/破障v4.md`、`assets/codex-skills-v4/` 63 个 skill）与 `lib/pozhang-settings.js` 全部移入新包 `@whitegamerzzz/dsh-plugin-pozhang`。

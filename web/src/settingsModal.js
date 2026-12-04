@@ -66,13 +66,14 @@ function Num({ label, hint, value, min, max, onChange }) {
       h(NumberField.IncrementButton, null, '+'))));
 }
 
-export function SettingsModal({ onClose }) {
+/* 表单本体：无 Modal / 无 Backdrop / 不锁滚动，BH 设置页与 DSH 浮层共用同一份。 */
+export function SettingsPanel() {
   const [cfg, setCfg] = React.useState(() => loadSettings());
   React.useEffect(() => onSettingsChange(setCfg), []);
   // 一组一个 patch：只写这一组，其它组原样带过，saveSettings 会丢掉未声明的键。
   const set = (group, key) => (v) => setCfg(saveSettings({ [group]: { ...cfg[group], [key]: v } }));
 
-  const body = h(Modal.Body, { className: 'gh-dialog-body' },
+  return h('div', { className: 'settings-panel' },
     h('div', { className: 'settings-group' },
       h('h3', null, '待办悬浮窗'),
       h(Toggle, {
@@ -103,12 +104,14 @@ export function SettingsModal({ onClose }) {
         label: '显示 issue 关联',
         checked: cfg.ui.showIssueLinks, onChange: set('ui', 'showIssueLinks'),
       })));
+}
 
+export function SettingsModal({ onClose }) {
   const dialog = h(Modal.Dialog, { className: 'gh-dialog settings-dialog', 'aria-label': '设置 · 界面偏好' },
     h(Modal.Header, { className: 'gh-dialog-head' },
       h(Modal.Heading, null, '设置 · 界面偏好'),
       h(Modal.CloseTrigger, { 'aria-label': '关闭设置' }, '×')),
-    body);
+    h(Modal.Body, { className: 'gh-dialog-body' }, h(SettingsPanel)));
 
   return h(Modal.Root, { isOpen: true, onOpenChange: (open) => { if (!open) onClose(); } },
     h(Backdrop, { className: 'gh-modal-backdrop', isDismissable: true },

@@ -411,12 +411,15 @@ html[data-theme=dark]{--toast-bg:#e8eaf1;--toast-fg:#0e1015}
 .openitems .oisum.ready{color:var(--done);border-color:color-mix(in srgb,var(--done) 40%,transparent);font-weight:700}
 .openitems .imid{overflow:hidden}
 
-/* 设置浮层（#48）：分组标题 + 间距；开关/数字框/单选项外观沿用宿主与 host-modal.css 的 gh-* */
-.settings-dialog .settings-group{display:flex;flex-direction:column;gap:10px;min-width:0}
-.settings-dialog .settings-group + .settings-group{padding-top:12px;border-top:2px solid var(--line)}
-.settings-dialog .settings-group h3{font-family:var(--px);font-size:11px;font-weight:400;color:var(--muted);margin:0}
-.settings-dialog .settings-radios{display:flex;flex-wrap:wrap;gap:8px 16px}
-.settings-dialog .settings-radios [data-slot='radio']{font-size:11px}
+/* 设置本体（#48 浮层 / #57 BH 设置页内联共用一份 .settings-panel）：分组标题 + 间距；开关/数字框/单选项外观沿用宿主与 host-modal.css 的 gh-* */
+.settings-panel .settings-group{display:flex;flex-direction:column;gap:10px;min-width:0}
+.settings-panel .settings-group + .settings-group{padding-top:12px;border-top:2px solid var(--line)}
+.settings-panel .settings-group h3{font-family:var(--px);font-size:11px;font-weight:400;color:var(--muted);margin:0}
+.settings-panel .settings-radios{display:flex;flex-wrap:wrap;gap:8px 16px}
+.settings-panel .settings-radios [data-slot='radio']{font-size:11px}
+/* BH bot 设置对话框里的这一页：铺满 iframe，自己滚 */
+.app.solo-settings{height:100%;overflow:auto}
+.solo-settings .settings-panel{padding:16px;display:flex;flex-direction:column;gap:12px}
 
 /* ---- 待办悬浮窗（issue #49）：.oif-*，固定定位、压在所有面板内容之上，不参与吸附 ---- */
 .oif-win{position:fixed;z-index:9990;width:340px;max-width:calc(100vw - 16px);

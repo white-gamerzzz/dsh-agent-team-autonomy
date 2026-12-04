@@ -100,6 +100,24 @@ test('regress：新单号跳过 tombstone 并推进 seq（不复活已删号）'
   }
 });
 
+test('regress：seq 落后于现存最大 id 时（老台账）从最高号起算，不发比现存单小的号', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'regress-op-stale-seq-'));
+  try {
+    // 1..10（缺 5）+ tombstone 11，seq 却只有 1 —— 起算点必须取 max(seq, 最高 id)。
+    const issues = Array.from({ length: 10 }, (_, i) => i + 1)
+      .filter((id) => id !== 5)
+      .map((id) => ({ id: String(id), title: `单 ${id}`, status: 'DONE' }));
+    await saveIssues(dir, { seq: 1, tombstones: ['11'], issues });
+    const { opRegistry, exec } = makeContext(dir);
+    const res = await opRegistry.run('regress', { work: dir, from: '10' }, { dir, exec });
+    assert.equal(res.ok, true, `regress 应成功：${res.text ?? ''}`);
+    assert.ok(await getIssue(dir, '12'), '新单号应为 12（不是 2 或 5）');
+    assert.equal((await loadIssues(dir)).seq, 12, 'seq 应落盘到 12');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('regress：老单不存在 → NO_ISSUE，不写台账', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'regress-op-missing-'));
   try {

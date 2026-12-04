@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { addKnowledge, auditKnowledge, KNOWLEDGE_FILE } from '../lib/studio-knowledge.js';
 import { addRule, loadRules, listRules, isAutoRule, AUTO_RULES_MAX, MAX_TEXT, MAX_TAG, MAX_RULES, SECTION_MAX_CHARS, archivePath, rulesPath, rulesSectionText } from '../lib/studio-rules.js';
 import { harvestAndStore, harvest } from '../lib/studio-experience.js';
+import { createTools } from '../lib/tools.js';
 
 function tmpWs() {
   const root = mkdtempSync(join(tmpdir(), 'lesson-gate-'));
@@ -263,6 +264,34 @@ test('手工超预算告警里的「共 N 条」是工作区真实总数，不�
     assert.ok(m, '缺少手工超预算告警');
     assert.equal(Number(m[1]), total, `告警说共 ${m[1]} 条，真实是 ${total} 条`);
     assert.notEqual(Number(m[1]), 11);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('过滤撞空也要出「归宿校验」：假 @gate 不能被「没有匹配条目」提前 return 藏起来', async () => {
+  const ws = tmpWs();
+  try {
+    await addKnowledge(ws, { rule: '假闸经验', tags: ['real-tag'], repos: ['lib'], source: { issue: '1' }, gate: 'no-such-gate' });
+    const tools = createTools({ workDir: () => ws, isAuthorizedWorkspace: () => true });
+    const mem = tools.tools.find((x) => x.name === 'code_memory');
+    // 用不存在的 tag 过滤：条目撞空，但归宿校验必须照出。
+    const out = await mem.execute({ action: 'knowledge', tags: ['no-match'] }, {});
+    assert.match(out.report, /没有匹配的知识条目/);
+    assert.match(out.report, /归宿校验/);
+    assert.match(out.report, /no-such-gate/, '过滤撞空时假 @gate 被静默吞掉');
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('maxRules 先挤掉的老规则也算进「另有 N 条」，不只在预算裁剪时才报', () => {
+  const ws = tmpWs();
+  try {
+    for (let i = 0; i < 6; i++) addRule(ws, { text: `自动 ${i}`, source: `lesson:${i}` });
+    // addRule 自己会把超 AUTO_RULES_MAX 的最老自动规则滚档，所以按盘上真实条数算。
+    const total = loadRules(ws).rules.length;
+    assert.ok(total > 3, `用例前提：盘上规则多于 3 条（实际 ${total}）`);
+    const section = rulesSectionText(ws, { maxRules: 3 });
+    const m = section.match(/另有 (\d+) 条自动规则/);
+    assert.ok(m, '缺少未注入说明行');
+    assert.equal(Number(m[1]), total - 3, `应报 ${total - 3} 条（${total}-3），实际 ${m[1]}`);
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 

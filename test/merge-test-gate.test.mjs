@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { mergeWorkspace } from '../lib/studio-dispatch.js';
+import { mergeWorkspace, delegatesToNpm } from '../lib/studio-dispatch.js';
 import { getIssue } from '../lib/studio-store.js';
 import { runCommand as rc } from '../lib/runner.js';
 
@@ -319,6 +319,33 @@ test('测试闸⑬：npm 系 pretest（npm run build）→ TEST_UNVERIFIED，不
     assert.equal(res.code, 'TEST_UNVERIFIED', `错误码应为 TEST_UNVERIFIED：${res.code}`);
     assert.ok((res.reason ?? '').includes('再派发'), `回执应说明再派发：${res.reason ?? ''}`);
     assert.equal(calls.length, 0, '不该跑任何命令');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('测试闸⑭：npm 系再派发藏在命令中段（&& / ; / |）也要拒 —— 只锚段首等于漏', async () => {
+  // 段切分本身：命令里任何位置的 npm 系都算，引号内的字面量不算（`echo "npm test"` 只是打印）。
+  for (const cmd of ['npm test', 'pnpm -s test', 'node prep.js && npm run test:unit', 'node prep.js; yarn test', 'echo hi | bun run x']) {
+    assert.equal(delegatesToNpm(cmd), true, `应判为再派发：${cmd}`);
+  }
+  for (const cmd of ['node -e "console.log(\'npm test\')"', 'npx vitest run', 'node --test test/*.test.mjs', 'node -e "process.exit(0)"']) {
+    assert.equal(delegatesToNpm(cmd), false, `不该判为再派发：${cmd}`);
+  }
+
+  // 走完整 mergeWorkspace：主干 `node prep.js && npm run test:unit`，副本把 test:unit 重定义成假绿。
+  const { repo, wt, issue } = await makeRepo('delegate', { test: 'node prep.js && npm run test:unit' });
+  try {
+    writeFileSync(join(wt, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'node -e "process.exit(0)"' } }));
+    const calls = [];
+    const res = await mergeWorkspace({
+      issue, dir: repo,
+      runCommand: commandGate(() => ({ code: 0, timedOut: false, stdout: 'ok\n', stderr: '' }), calls),
+    });
+    assert.equal(res.ok, false, '中段再派发应拒合并');
+    assert.equal(res.code, 'TEST_UNVERIFIED', `错误码应为 TEST_UNVERIFIED：${res.code}`);
+    assert.ok((res.reason ?? '').includes('再派发'), `回执应说明再派发：${res.reason ?? ''}`);
+    assert.equal(calls.length, 0, `不该跑任何命令：${JSON.stringify(calls.map((c) => c.command))}`);
   } finally {
     cleanup(repo);
   }

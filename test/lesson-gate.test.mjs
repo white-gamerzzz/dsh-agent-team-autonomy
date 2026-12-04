@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addKnowledge, auditKnowledge, KNOWLEDGE_FILE } from '../lib/studio-knowledge.js';
-import { addRule, loadRules, isAutoRule, AUTO_RULES_MAX, MAX_TEXT, MAX_TAG, MAX_RULES, SECTION_MAX_CHARS, archivePath, rulesPath, rulesSectionText } from '../lib/studio-rules.js';
+import { addRule, loadRules, listRules, isAutoRule, AUTO_RULES_MAX, MAX_TEXT, MAX_TAG, MAX_RULES, SECTION_MAX_CHARS, archivePath, rulesPath, rulesSectionText } from '../lib/studio-rules.js';
 import { harvestAndStore, harvest } from '../lib/studio-experience.js';
 
 function tmpWs() {
@@ -153,6 +153,29 @@ test('注入预算：超 SECTION_MAX_CHARS 时从最老的自动规则开始不�
     assert.equal(all.filter(isAutoRule).length, AUTO_RULES_MAX);
     const shownAuto = all.filter((r) => isAutoRule(r) && section.includes(r.text)).length;
     assert.equal(shownAuto, AUTO_RULES_MAX - droppedCount, '注入的自动规则条数与说明行对不上');
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('注入预算：只有手工规则且自己就超预算 → 显式告警「手工规则不可自动裁剪」，一条都不裁', () => {
+  const ws = tmpWs();
+  try {
+    // 纯手工规则写到超过 SECTION_MAX_CHARS（每条 MAX_TEXT）。
+    let n = 0;
+    while (rulesSectionText(ws).length <= SECTION_MAX_CHARS && n < MAX_RULES) {
+      const r = addRule(ws, { text: `手工${n}${'规'.repeat(MAX_TEXT)}`.slice(0, MAX_TEXT), source: 'chat' });
+      assert.ok(r.ok);
+      n += 1;
+    }
+    const before = loadRules(ws).rules.length;
+    assert.ok(before > 0);
+    const section = rulesSectionText(ws);
+    // 超了：必须看得见，且指向人去删，而不是机器替他删纪律。
+    assert.ok(section.length > SECTION_MAX_CHARS, '用例前提：手工规则自己就超预算');
+    assert.match(section, /工作区规则共 \d+ 条，已超出每会话预算：手工规则不可自动裁剪，请运行 code_op rule remove 精简/);
+    assert.ok(!section.includes('因每会话预算未注入'), '没有自动规则时不该出现自动侧说明行');
+    // 一条都没少。
+    assert.equal(loadRules(ws).rules.length, before);
+    assert.equal(listRules(ws).rules.length, before);
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 

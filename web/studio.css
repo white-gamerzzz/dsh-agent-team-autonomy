@@ -418,7 +418,7 @@ html[data-theme=dark]{--toast-bg:#e8eaf1;--toast-fg:#0e1015}
 .settings-panel .settings-radios{display:flex;flex-wrap:wrap;gap:8px 16px}
 .settings-panel .settings-radios [data-slot='radio']{font-size:11px}
 /* BH bot 设置对话框里的这一页：铺满 iframe，自己滚 */
-.app.solo-settings{height:100%;overflow:auto}
+.app.solo-settings{--px:'Fusion Pixel 12px Proportional SC',monospace;height:100%;overflow:auto}
 .solo-settings .settings-panel{padding:16px;display:flex;flex-direction:column;gap:12px}
 
 /* ---- 待办悬浮窗（issue #49）：.oif-*，固定定位、压在所有面板内容之上，不参与吸附 ---- */

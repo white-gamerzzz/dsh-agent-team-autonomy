@@ -118,6 +118,46 @@ test('regress：seq 落后于现存最大 id 时（老台账）从最高号起�
   }
 });
 
+test('regress：from 带 shell 注入 → BAD_ID，且根本不发命令', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'regress-op-inject-'));
+  try {
+    await upsertIssue(dir, { id: '7', title: '老单', status: 'DONE' });
+    const { opRegistry, exec } = makeContext(dir);
+    const res = await opRegistry.run(
+      'regress',
+      { work: dir, from: '7"; echo PWNED; echo "' },
+      { dir, exec },
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.data?.code, 'BAD_ID');
+    assert.equal(seenCommands.length, 0, `白名单外的 from 不得触发任何命令：${seenCommands.join(' | ')}`);
+    assert.equal((await loadIssues(dir)).issues.length, 1, '不应写出新单');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('regress：老单标签已满 5 个时新单仍 ≤5 且保住「回归」', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'regress-op-tags-'));
+  try {
+    await upsertIssue(dir, {
+      id: '20',
+      title: '老单',
+      status: 'DONE',
+      tags: ['a', 'b', 'c', 'd', 'e'],
+    });
+    const { opRegistry, exec } = makeContext(dir);
+    const res = await opRegistry.run('regress', { work: dir, from: '20' }, { dir, exec });
+    assert.equal(res.ok, true, `regress 应成功：${res.text ?? ''}`);
+    const created = await getIssue(dir, '21');
+    assert.ok(created, '新单 #21 应存在');
+    assert.ok(created.tags.length <= 5, `标签不得越过上限 5：${created.tags.join(',')}`);
+    assert.ok(created.tags.includes('回归'), `「回归」必须保住：${created.tags.join(',')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('regress：老单不存在 → NO_ISSUE，不写台账', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'regress-op-missing-'));
   try {

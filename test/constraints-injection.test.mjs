@@ -185,6 +185,37 @@ test('re.exec 仍放过（正则匹配不是 shell sink）', () => {
   assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
 });
 
+// #77：模板不在第一个实参（`spawn('sh', ['-c', `…`])` 是最常见的 shell 包装写法）。
+test('#77 非首参模板：spawn(\'sh\', [\'-c\', `git log ${id}`]) 未消毒 → FAIL', () => {
+  const res = run([
+    'export function f(spawn, id) {',
+    "  return spawn('sh', ['-c', `git log --grep=${id}`]);",
+    '}',
+  ]);
+  assert.equal(res.verdict, 'FAIL', JSON.stringify(res.hits));
+  assert.equal(res.mine.length, 1);
+  assert.match(res.mine[0].evidence, /\$\{id\}/);
+});
+
+test('#77 非首参模板：插值走 normalizeIssueId → 放行', () => {
+  const res = run([
+    'export function f(spawn, id) {',
+    "  return spawn('sh', ['-c', `git log --grep=${normalizeIssueId(id)}`]);",
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});
+
+test('#77 非首参模板：上一行 // gate: safe 带理由 → 放行', () => {
+  const res = run([
+    'export function f(spawn, id) {',
+    '  // gate: safe id 来自模块常量表，不接用户输入',
+    "  return spawn('sh', ['-c', `git log --grep=${id}`]);",
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});
+
 test('条数不漂移：BUILTIN 与文档附录 A 逐条一致', () => {
   const doc = readFileSync(join(HERE, '..', 'docs', 'scheduling-architecture.md'), 'utf8');
   const appendix = doc.slice(doc.indexOf('附录 A：内置默认判据集'));

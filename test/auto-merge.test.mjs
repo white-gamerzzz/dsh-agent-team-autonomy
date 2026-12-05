@@ -1,0 +1,208 @@
+// #86：审校 PASS 后自动走合并闸（人只在闸失败时介入）。
+// 钉住：PASS → 真合并转 DONE 并拆副本；APPROVAL_REQUIRED 不自动放行；失败落 reviewNote 不静默；
+// autoMerge:false 不合并；落地序列只有 landMerge 一份实现（tools.js 里不再直接拆副本）。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { autoMergeAfterPass } from '../lib/index.js';
+import { recordReview } from '../lib/studio-dispatch.js';
+import { getIssue, upsertIssue } from '../lib/studio-store.js';
+import { markChild, unmarkChild } from '../lib/session-roles.js';
+import { runCommand as rc } from '../lib/runner.js';
+
+/** 真 git 仓库 + 副本（照 merge-test-gate 的做法，git 走真 runner）；副本在 repo 外，免得被漂移闸当未跟踪文件。 */
+async function makeRepo(label, { buildWeb = false } = {}) {
+  const repo = mkdtempSync(join(tmpdir(), `cs-automerge-${label}-`));
+  const g = async (cmd, cwd = repo) => {
+    const r = await rc(`git -C "${cwd}" ${cmd}`, { cwd, timeoutMs: 60000 });
+    if (r.code !== 0) throw new Error(`git ${cmd} => code ${r.code} stderr ${r.stderr}`);
+    return r;
+  };
+  await g('init -q -b main');
+  if (buildWeb) {
+    // buildOnMain 只在有 build:web 脚本时跑；给主目录一份（副本 add 时会带上）。
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 't', scripts: { 'build:web': 'node -e 0' } }));
+    await g('add -A');
+  }
+  await g('-c user.name=t -c user.email=t@t commit --allow-empty -q -m init');
+  await g('-c user.name=t -c user.email=t@t commit --allow-empty -q -m init');
+  const wt = join(repo, '..', `${repo.split(/[\\/]/).pop()}-wt`);
+  await g(`worktree add -q -b issue-86 "${wt}"`);
+  // 副本里真改一个文件并提交（合并只认 commit）。
+  writeFileSync(join(wt, 'src.txt'), 'CHANGED\n');
+  await g('add -A', wt);
+  await g('-c user.name=t -c user.email=t@t commit -q -m change', wt);
+  await upsertIssue(repo, { id: '86', title: '自动合并', status: 'REVIEW', worktree: wt, write_scope: ['**'] });
+  return { repo, wt, g };
+}
+
+function cleanup(repo) {
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(join(repo, '..', `${repo.split(/[\\/]/).pop()}-wt`), { recursive: true, force: true });
+}
+
+const headOf = async (g) => String((await g('rev-parse HEAD')).stdout ?? '').trim();
+
+test('① PASS → 真合并：主干出现该提交、转 DONE、副本目录没了', async () => {
+  const { repo, wt, g } = await makeRepo('pass');
+  try {
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc });
+    assert.equal(res.ok, true, `应自动合并：${JSON.stringify(res)}`);
+    assert.ok(readFileSync(join(repo, 'src.txt'), 'utf8').includes('CHANGED'), '改动已落地主干');
+    const row = await getIssue(repo, '86');
+    assert.equal(row.status, 'DONE', `应转 DONE：${row.status}`);
+    assert.equal(existsSync(wt), false, '副本目录已拆');
+    assert.match(String(row.progress?.at(-1)?.text ?? ''), /审校 PASS，已自动合并/, '进度里留了自动合并一行');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('② APPROVAL_REQUIRED 不重试：停在 APPROVING、reviewNote 指向人工放行、主干无新提交', async () => {
+  const { repo, g } = await makeRepo('approve');
+  try {
+    const before = await headOf(g);
+    await recordReview(repo, '86', {
+      verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer',
+      report: '| 级别 | 文件 | 说明 |\n| 高 | src.txt | 泄漏 |\nVERDICT: PASS',
+    });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc });
+    assert.equal(res.code, 'APPROVAL_REQUIRED', `应停在人工放行：${JSON.stringify(res)}`);
+    const row = await getIssue(repo, '86');
+    assert.equal(row.status, 'APPROVING', `应停在 APPROVING：${row.status}`);
+    assert.match(String(row.reviewNote ?? ''), /人工放行/, `reviewNote 应指向人工放行：${row.reviewNote}`);
+    assert.equal(await headOf(g), before, '自动路径不许自己 approve 落地');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('③ 失败不静默：主目录有未提交改动 → USER_DRIFT 写进 reviewNote、状态仍 REVIEW', async () => {
+  const { repo } = await makeRepo('drift');
+  try {
+    writeFileSync(join(repo, 'dirty.txt'), '手改\n');
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc });
+    assert.equal(res.code, 'USER_DRIFT', `应被漂移闸拦住：${JSON.stringify(res)}`);
+    const row = await getIssue(repo, '86');
+    assert.equal(row.status, 'REVIEW', `状态仍是 REVIEW：${row.status}`);
+    assert.match(String(row.reviewNote ?? ''), /自动合并未执行（USER_DRIFT）/, `reviewNote 应说明原因：${row.reviewNote}`);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('④ autoMerge:false 不合并：主干没有新提交、reviewNote 不提自动合并', async () => {
+  const { repo, g } = await makeRepo('off');
+  try {
+    const before = await headOf(g);
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc, enabled: false });
+    assert.equal(res.skipped, true, '开关关掉直接跳过');
+    assert.equal(await headOf(g), before, '主干没有新提交');
+    const row = await getIssue(repo, '86');
+    assert.equal(row.status, 'REVIEW', '状态没被自动改成 DONE');
+    assert.doesNotMatch(String(row.reviewNote ?? ''), /自动合并/, 'reviewNote 不提自动合并');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('⑤ landMerge 善后五步一次到位：spy runCommand 数真调用（行为断言，不是源码正则）', async () => {
+  const { repo, wt, g } = await makeRepo('spy', { buildWeb: true });
+  const calls = [];
+  const spy = async (cmd, opts) => {
+    calls.push(String(cmd));
+    // build:web 假跑但真落产物（真 npm 不进单测）：让 landMerge 的入库腿走真 git。
+    if (/npm run build:web/.test(cmd)) {
+      mkdirSync(join(repo, 'lib', 'web-dist'), { recursive: true });
+      writeFileSync(join(repo, 'lib', 'web-dist', 'bundle.js'), 'BUILT\n');
+      return { code: 0, stdout: 'built', stderr: '' };
+    }
+    return rc(cmd, opts);
+  };
+  try {
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: spy });
+    assert.equal(res.ok, true, `应自动合并：${JSON.stringify(res)}`);
+    const count = (re) => calls.filter((c) => re.test(c)).length;
+    assert.equal(count(/worktree remove/), 1, '拆副本恰好一次');
+    assert.equal(count(/npm run build:web/), 1, '主干构建恰好一次');
+    assert.equal(count(/git add lib\/web-dist/), 1, 'web-dist 自动入库恰好一次');
+    assert.equal(count(/chore\(web-dist\): rebuild after issue-86/), 1, '产物提交恰好一次');
+    const row = await getIssue(repo, '86');
+    assert.equal(row.status, 'DONE', '已转 DONE');
+    assert.match(String(row.progress?.at(-1)?.text ?? ''), /web-dist 产物已自动入库/, 'landMerge 的 note 进了 progress');
+    const clean = await rc('git status --porcelain', { cwd: repo, timeoutMs: 30000 });
+    // .coordinate/ 是台账目录（notManagedLine 本来就放过它），只要求它之外不留脏。
+    const drift = String(clean.stdout ?? '').trim().split('\n').filter((l) => l.trim() && !/\.coordinate\//.test(l));
+    assert.deepEqual(drift, [], '主干不留脏（下一次合并不吃莫名 USER_DRIFT）');
+    assert.ok(readFileSync(join(repo, 'lib', 'web-dist', 'bundle.js'), 'utf8').includes('BUILT'), '产物内容入库');
+  } finally {
+    cleanup(repo);
+    rmSync(wt, { recursive: true, force: true });
+  }
+});
+
+test('⑥ 审计让位：auditRequired / auditor 在飞 → 不自动合并、停在 REVIEW', async () => {
+  const { repo, g } = await makeRepo('audit');
+  try {
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    await upsertIssue(repo, { id: '86', auditRequired: true });
+    const res = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc });
+    assert.equal(res.code, 'AUDIT_PENDING', `auditRequired 应让位：${JSON.stringify(res)}`);
+    let row = await getIssue(repo, '86');
+    assert.equal(row.status, 'REVIEW', '单子留在 REVIEW 等审计票');
+    assert.match(String(row.progress?.at(-1)?.text ?? ''), /auditRequired/, 'progress 说明让位原因');
+    // auditor 会话在飞同样让位（AUDIT_FAILED 否决权在 PASS 之后仍可达）。
+    await upsertIssue(repo, { id: '86', auditRequired: false });
+    markChild('fake-auditor-86', { role: 'auditor', label: 'issue:86' });
+    try {
+      const res2 = await autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: rc });
+      assert.equal(res2.code, 'AUDIT_PENDING', `auditor 在飞应让位：${JSON.stringify(res2)}`);
+      row = await getIssue(repo, '86');
+      assert.equal(row.status, 'REVIEW', '单子仍留在 REVIEW');
+    } finally {
+      unmarkChild('fake-auditor-86');
+    }
+  } finally {
+    cleanup(repo);
+  }
+});
+
+test('⑦ 同仓两单同时收尾也不交叠：autoMergeAfterPass 自带串行（见到 maxDepth>1 即并发）', async () => {
+  const { repo } = await makeRepo('serial');
+  let depth = 0;
+  let maxDepth = 0;
+  const spy = async (cmd, opts) => {
+    const str = String(cmd);
+    // 只数会动 index/HEAD 的 git 命令：mergeWorkspace 内部本来就有两个只读探针并发
+    // （studio-dispatch.js Promise.all 跑 rev-parse，无害），锁要保证的是「会撞 index.lock
+    // 的写命令在两单之间不交叠」。
+    const mutating = /^git\b/i.test(str) && /\b(add|commit|merge|reset|rm\b|worktree|branch|apply|checkout|pull|rebase)\b/i.test(str);
+    if (mutating) {
+      depth += 1;
+      maxDepth = Math.max(maxDepth, depth);
+    }
+    try {
+      await new Promise((r) => setTimeout(r, 5));
+      return await rc(cmd, opts);
+    } finally {
+      if (mutating) depth -= 1;
+    }
+  };
+  try {
+    await recordReview(repo, '86', { verdict: 'PASS', by: 'reviewer-1', byRole: 'reviewer', report: 'VERDICT: PASS' });
+    await Promise.all([
+      autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: spy }),
+      autoMergeAfterPass({ dir: repo, issueId: '86', runCommand: spy }),
+    ]);
+    assert.equal(maxDepth, 1, `同一仓库的自动合并不许交叠（并发时 git 会撞 index.lock）`);
+  } finally {
+    cleanup(repo);
+  }
+});

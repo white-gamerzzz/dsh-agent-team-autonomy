@@ -516,3 +516,9 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 - **实施阶段计划**：本节偏设计稿，落地需要一份可执行的阶段计划（依赖排序、每阶段的验收物、可回滚点）。待设计稿定稿后单独出 `docs/implementation-plan.md`。
 - ~~安全审计判据从哪来~~ → **已定**：三层判据（内置 13 条 + `docs/constraints.md` + `rules.json` 派生），格式与判定顺序见 §6.7，用户不需要懂技术，内置集先兜底。
 - ~~信使角色卡是否单独成节~~ → **已定**：§6.8 独立成卡，含禁则与最小工具集。
+
+## 11. 约束反推
+
+输入是 `<repo>/.coordinate/issues.json` 里所有 `review.report` / `audit.report` 正文（只认行首带 `高|中|低` 的列表项与表格行，抽不到的行跳过）。
+归一化抹掉会随时间变化的部分——路径行号、commit sha、单号、长反引号代码——再压成 ≤60 字符的一句话，按文本去重计数，输出 `.coordinate/constraints-candidates.json`（`npm run derive:constraints`）。
+产物只是候选：人过一遍合并同义、判轻重，再 `code_op rule add` 落成规则；脚本不写 `rules.json`、不生成判据。

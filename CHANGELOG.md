@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- #87：约束反推 —— 读台账里所有 `review.report` / `audit.report`，把每条发现归一成一句可核对的话，去重计数后输出候选约束清单。
+  - `scripts/derive-constraints.mjs`：`extractFindings`（认列表项 / 表格行 / 加粗三种形态，抽不到整行跳过）、`normalizeConstraint`（抹路径行号、sha、单号、长反引号，压到 ≤60 字符，`key` 小写去重）、`deriveConstraints`（按单去重计入 `evidence`，count 降序再 high 降序）。CLI 默认写 `.coordinate/constraints-candidates.json`，打印 `候选 N 条（来自 M 单 / K 条发现）` + count≥2 前 10 条。
+  - `package.json`：新增 `derive:constraints` 脚本。
+  - 不做：不写 `rules.json`、不生成判据、不吃 `progress[]`、不跨仓聚合——同义合并与轻重判断留给人（`code_op rule add`）。
+  - `test/derive-constraints.test.mjs` 七例：三形态抽取 / 不同行号同 key / count 排序 / 抽不到不报错 / 无 report 不崩 / 归一化 / 截断。
 - #76：被审对象绑定 + 契约键差告警。
   - `lib/studio-dispatch.js`：派审校/审计时把 `pendingCommit.sha` 记进台账 `reviewBindSha`（机制级：闸已经在派单前把副本提交干净，这个 sha 就是审校者看到的那一版）。`recordReview` 读台账时若 `reviewBindSha` 与副本现 HEAD 相等 → 绑它；不等（实现者审校期间又提交）→ 照旧绑现 HEAD，并在返回里带 `note` 写明「本次 PASS 绑的是新 HEAD」。合并闸的 `REVIEW_STALE` 逻辑不变。
   - `buildReviewPrompt`：去掉「`git diff HEAD`（还没提交的改动）」一行（派审前副本已提交干净，恒为空），换成 `git show --stat HEAD` —— 审校者要看的就是这份提交。

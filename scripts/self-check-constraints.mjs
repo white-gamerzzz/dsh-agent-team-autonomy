@@ -2,7 +2,7 @@
 // #81 判据自检（观测层，不是判据层）：钉住判据自己的三处边界。
 //
 //   1. 自指命中：判据源码里不许出现会被自己命中的 sink 模板（#77 踩过：注释里写了真实样例，
-//      判据扫自己就 FAIL，靠人工发现）。做法：把 lib/*.js 全量当「新增行」跑一遍
+//      判据扫自己就 FAIL，靠人工发现）。做法：把 lib/**/*.js 全量当「新增行」跑一遍
 //      shell-template-injection，命中集合必须等于 scripts/constraint-self-allow.json。
 //      新增命中 → 失败；白名单条目不再命中 → 也失败（白名单会腐烂，得有人删）。
 //   2. 条数漂移：全仓 .md 与 lib/tools.js 里的「内置 N 条」必须等于 BUILTIN.length。
@@ -11,8 +11,10 @@
 // 白名单用「路径 + 该行原文」做身份，不用行号：行号会在任何人往上面插一行时全部失效，
 // 那是噪音不是信号；原文变了才是真该重看一遍。line 字段只留给人看，不参与匹配。
 //
-// 退出码：1/2 任一失败 → 1；3 只打印。git 跑不动（非 git 环境 / 没有 git）→ 第 1 项 SKIP
-// 并打印原因、按 exit 0 处理，因为此时它没有判定力。
+// 退出码：1/2 任一失败 → 1；3 只打印。git 不可用（`git --version` 跑不起来）或 checkDiff
+// 返回 UNKNOWN → 第 1 项 SKIP（显著标出 + 汇总行说明覆盖缺口），按 exit 0 处理，因为此时它
+// 没有判定力。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：判据引擎崩了、白名单 JSON 坏了、
+// checkDiff 改了签名，这些和「本机没有 git」完全是两回事，混进 SKIP 通道就是无声失效（#83）。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,12 +65,33 @@ function loadAllow() {
   return Array.isArray(raw) ? raw : (raw.entries ?? []);
 }
 
+/** lib/ 下所有 .js（含 adapters/ 等子目录）：只收集路径，不改白名单机制。 */
+function libFiles() {
+  const out = [];
+  for (const path of walk(join(ROOT, 'lib'))) {
+    // lib/web-dist/ 是打包产物（源码在 web/），扫它只会把 bundle 里的第三方正则算成自指命中。
+    if (path.endsWith('.js') && !path.startsWith('lib/web-dist/')) out.push(path);
+  }
+  return out;
+}
+
+/** git 到底能不能跑。判「判不了」靠这个事实，不靠 catch 到的错误文本。 */
+function gitUsable() {
+  try {
+    execFileSync('git', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 1. 自指命中：把 lib/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
- * @returns {{skipped:boolean, reason?:string, hits?:Array, newHits?:Array, stale?:Array}}
+ * 1. 自指命中：把 lib/**\/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
+ * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
  */
 function scanSelfHits() {
-  const libFiles = readdirSync(join(ROOT, 'lib')).filter((n) => n.endsWith('.js'));
+  const files = libFiles();
+  if (!gitUsable()) return { skipped: true, reason: 'git 不可用（git --version 跑不起来）' };
   const tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
   try {
     const git = (...args) => execFileSync('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -76,8 +99,11 @@ function scanSelfHits() {
     git('config', 'user.email', 'self-check@local');
     git('config', 'user.name', 'self-check');
     git('commit', '-q', '--allow-empty', '-m', 'base');
-    mkdirSync(join(tmp, 'lib'), { recursive: true });
-    for (const name of libFiles) copyFileSync(join(ROOT, 'lib', name), join(tmp, 'lib', name));
+    for (const path of files) {
+      const dst = join(tmp, path);
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(join(ROOT, path), dst);
+    }
 
     const res = checkDiff(tmp, { scope: ['lib'], constraints: BUILTIN });
     if (res.verdict === 'UNKNOWN') return { skipped: true, reason: res.reason ?? 'git 判不了' };
@@ -95,8 +121,9 @@ function scanSelfHits() {
       stale: allow.filter((a) => !hitKeys.has(keyOf(a.path, a.snippet))),
     };
   } catch (error) {
-    const reason = String(error?.stderr || error?.message || error).replace(/\s+/g, ' ').trim().slice(0, 200);
-    return { skipped: true, reason };
+    // 走到这里说明不是「git 不可用」——白名单坏了、checkDiff 签名变了、引擎抛了。
+    // 这些是自检自身出错，按 FAIL 处理；吞成 SKIP 会让闸静默失效。
+    return { skipped: false, error, hits: [], newHits: [], stale: [] };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -169,10 +196,18 @@ function scanGateSafe() {
 function main() {
   const problems = [];
 
-  console.log('== 1. 自指命中（lib/*.js 全量当新增行跑 shell-template-injection）==');
+  console.log('== 1. 自指命中（lib/**/*.js 全量当新增行跑 shell-template-injection）==');
   const self = scanSelfHits();
-  if (self.skipped) {
-    console.log(`SKIP: git 判不了（${self.reason}）—— 本项在非 git 环境下没有判定力`);
+  if (self.error) {
+    console.error('\n!! 自检自身出错（不是「判不了」，按 FAIL 处理）');
+    console.error(self.error?.stack ?? String(self.error));
+    problems.push(`自检自身出错：${self.error?.message ?? String(self.error)} —— 第 1 项没有判定力，不能当通过`);
+  } else if (self.skipped) {
+    console.log('');
+    console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
+    console.log(`!! SKIP：第 1 项未判定（${self.reason}）`);
+    console.log('!! 自指命中这项在本次运行里没有判定力，覆盖缺口见末尾汇总');
+    console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
   } else {
     const allow = loadAllow();
     console.log(`实际命中 ${self.hits.length} 条，白名单 ${allow.length} 条`);
@@ -201,6 +236,11 @@ function main() {
     console.log(`\nFAIL（${problems.length} 条）`);
     for (const p of problems) console.log(`- ${p}`);
     return 1;
+  }
+  // 通过也要把覆盖缺口写在最后一行：SKIP 不是 PASS，别让「全绿」把未判定盖过去。
+  if (self.skipped) {
+    console.log(`\nPASS（注意：第 1 项未判定 —— ${self.reason}）`);
+    return 0;
   }
   console.log('\nPASS');
   return 0;

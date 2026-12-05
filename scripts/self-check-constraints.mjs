@@ -13,11 +13,10 @@
 //
 // 退出码：1/2 任一失败 → 1；3 只打印。第 1 项**没有判定力**时 SKIP（显著标出 + 汇总行说明覆盖
 // 缺口），按 exit 0 处理。没有判定力只有两种：git 没装（ENOENT），或本环境禁止捕获子进程输出
-// （EPERM/EACCES —— 判据引擎读不到 `git diff`）。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：
-// 判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名，这些和「环境跑不了 git」完全是两回事，
-// 混进 SKIP 通道就是无声失效（#83）。
-// 探测的 stdio 必须与执行一致（#84 审校）：探测放宽成 'ignore' → 探测通过而执行 EPERM →
-// 环境限制被误报成引擎故障，谎报只是换了个字段名。
+// （EPERM/EACCES 且 syscall 是 spawn* —— 判据引擎读不到 `git diff`；fs 的 EPERM 不算，
+// 那是真故障，见 captureRefused）。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：
+// 判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名、临时目录写不了，这些和「环境跑不了 git」
+// 完全是两回事，混进 SKIP 通道就是无声失效（#83）。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,10 +83,18 @@ const EXEC_STDIO = ['ignore', 'pipe', 'pipe'];
 /**
  * 是不是「环境不许捕获子进程输出」。命中返回如实的理由，否则 null。
  * EPERM/EACCES 与「git 不可用」是两回事：git 可能装着，只是这个沙箱不让读它的输出。
+ *
+ * 必须**同时锚 syscall**（#84 审校·高）：EPERM 有两个来源 ——
+ *   spawn*（`spawnSync git`）：环境禁捕获子进程输出，判据引擎读不到 git diff → SKIP 是如实结论；
+ *   fs（`mkdtemp`/`mkdir`/`copyfile`）：临时目录不可写之类，是**真故障** → 必须走 error/FAIL。
+ * 只认 code 会把后者降级成 SKIP，main() 就打「PASS（第 1 项未判定）」并 exit 0，闸假绿、
+ * `npm test` 也变绿 —— 正是 #83 堵过的「无声失效」换了个形状回来。
+ * syscall 缺失时一律不认（宁可响一声 FAIL，不静默放过）。
  */
 function captureRefused(error) {
   const code = error?.code;
   if (code !== 'EPERM' && code !== 'EACCES') return null;
+  if (!String(error?.syscall ?? '').startsWith('spawn')) return null;
   return `本环境禁止捕获子进程输出（${code}；git 本身可能可用，但判据引擎拿不到 git diff 输出）`;
 }
 
@@ -113,11 +120,14 @@ export function gitUsable(exec = execFileSync) {
  * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
  */
 export function scanSelfHits(allow, exec = execFileSync) {
-  const files = libFiles();
-  const why = gitUsable(exec);
-  if (why) return { skipped: true, reason: why };
-  const tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
+  // 全部落在同一个 try 里（#84 审校·低）：gitUsable 抛错若在 try 外，会直接冒到 main()
+  // 的未捕获路径，输出里没有「自检自身出错」这句统一文案 —— 与 failSelf 的承诺不符。
+  let tmp = null;
   try {
+    const files = libFiles();
+    const why = gitUsable(exec);
+    if (why) return { skipped: true, reason: why };
+    tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
     const git = (...args) => exec('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: EXEC_STDIO });
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'self-check@local');
@@ -144,14 +154,15 @@ export function scanSelfHits(allow, exec = execFileSync) {
       stale: allow.filter((a) => !hitKeys.has(keyOf(a.path, a.snippet))),
     };
   } catch (error) {
-    // 第二道闸：探测通过、执行才被环境拒绝，仍是「没有判定力」，与探测同一结论；
-    // 不这样分档就会把环境限制报成引擎故障 —— 谎报只是换了字段名（#84 审校）。
+    // 第二道闸：探测通过、执行才被环境拒绝（spawn 层 EPERM），仍是「没有判定力」，与探测
+    // 同一结论；不这样分档就会把环境限制报成引擎故障 —— 谎报只是换了字段名（#84 审校）。
+    // fs 层 EPERM（mkdtemp/mkdir/copyfile）在这里**不会**被吃掉：captureRefused 锚了 syscall。
     const refused = captureRefused(error);
     if (refused) return { skipped: true, reason: refused };
-    // 其余：白名单坏了、checkDiff 签名变了、引擎抛了 —— 自检自身出错，按 FAIL 处理。
+    // 其余：白名单坏了、checkDiff 签名变了、引擎抛了、临时目录写不了 —— 自检自身出错，按 FAIL 处理。
     return { skipped: false, error, hits: [], newHits: [], stale: [] };
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
   }
 }
 

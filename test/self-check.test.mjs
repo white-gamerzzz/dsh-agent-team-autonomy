@@ -83,6 +83,7 @@ test('④ 探测与执行同一 stdio（管道）；EPERM 说「禁止捕获」�
     calls.push({ cmd, args, opts });
     const error = new Error('spawnSync git EPERM');
     error.code = 'EPERM';
+    error.syscall = 'spawnSync git'; // 真实 spawnSync 错误带 syscall；captureRefused 靠它分档
     throw error;
   };
   const why = gitUsable(fake);
@@ -116,6 +117,7 @@ test('⑥ 探测通过但执行 EPERM → SKIP（不是「自检自身出错」�
     if (args.includes('--version')) return ''; // 探测这一步放行
     const error = new Error('spawnSync git EPERM');
     error.code = 'EPERM';
+    error.syscall = 'spawnSync git';
     throw error;
   };
   const self = scanSelfHits([], fake);
@@ -123,6 +125,83 @@ test('⑥ 探测通过但执行 EPERM → SKIP（不是「自检自身出错」�
   assert.equal(self.skipped, true, `应当是 SKIP，实际 ${JSON.stringify(self)}`);
   assert.match(self.reason, /禁止捕获/, self.reason);
   assert.doesNotMatch(self.reason, /自检自身出错|未安装/, 'SKIP 理由必须是「环境没判定力」，不是故障/未装');
+});
+
+// ⑥b #84 审校·高（反向钉）：fs 层 EPERM 不是「环境禁捕获」。syscall 不锚的话，
+// mkdir/mkdtemp 的 EPERM 会被降级成 SKIP、脚本打 PASS 且 exit 0 —— 闸假绿。
+// 通过既有出口 gitUsable 验证（captureRefused 不单独导出）：fs 形状的 EPERM 必须抛出（走 FAIL），
+// 绝不能返回「禁止捕获」的 SKIP 理由。
+test('⑥b fs 层 EPERM（syscall=mkdir）→ 抛出走 FAIL，不得判成「禁止捕获」', () => {
+  const fake = () => { const error = new Error('spawn mkdir EPERM'); error.code = 'EPERM'; error.syscall = 'mkdir'; throw error; };
+  assert.throws(() => gitUsable(fake), /EPERM/, 'fs EPERM 必须当真故障抛出');
+  assert.throws(
+    () => gitUsable(() => { const e = new Error('copyfile EPERM'); e.code = 'EPERM'; e.syscall = 'copyfile'; throw e; }),
+    /EPERM/,
+  );
+  // syscall 缺失也不认：宁可响 FAIL，不静默放过。
+  assert.throws(() => gitUsable(() => { const e = new Error('EPERM no syscall'); e.code = 'EPERM'; throw e; }), /EPERM/);
+});
+
+// ⑥c #84 审校·高（端到端钉）：fs 层 EPERM 发生在 scanSelfHits 内部（mkdtemp 写不了临时目录）
+// 时，结论必须是 error（FAIL），绝不能是 skipped（SKIP）。用真实 fs 复现：把 TEMP 指到只读目录。
+test('⑥c scanSelfHits 里 fs 层 EPERM → error（不得 skipped）', (t) => {
+  // Windows 上 chmod 只读位基本无效（mode 被忽略），所以直接用系统级只读目录探针；
+  // 非管理员下 `C:\Windows\System32\config` 写入必 EPERM。环境差异导致探针不成立时如实 SKIP。
+  const readonlyDir = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'config');
+  let epermReproduced = false;
+  let probeCode = '';
+  try {
+    mkdtempSync(join(readonlyDir, 'cs-eperm-'));
+  } catch (error) {
+    probeCode = String(error.code);
+    if (error.code === 'EPERM' || error.code === 'EACCES') epermReproduced = true;
+  }
+  if (!epermReproduced) {
+    return t.skip(`当前环境可写 ${readonlyDir}（管理员/ACL 差异，探针 code=${probeCode}），无法真实复现 fs EPERM`);
+  }
+  const oldTemp = process.env.TEMP;
+  const oldTmp = process.env.TMP;
+  process.env.TEMP = readonlyDir;
+  process.env.TMP = readonlyDir;
+  try {
+    const fake = (cmd, args) => (args.includes('--version') ? '' : assert.fail('探测不该走到执行'));
+    const self = scanSelfHits([], fake);
+    assert.equal(self.skipped, false, `fs 故障绝不能降级成 SKIP：${JSON.stringify(self)}`);
+    assert.ok(self.error, '必须是 error（FAIL）');
+    assert.match(String(self.error.code), /^EPERM|EACCES$/);
+    assert.doesNotMatch(String(self.error.syscall ?? ''), /^spawn/, '确实是 fs 层（mkdtemp），不是 spawn');
+  } finally {
+    process.env.TEMP = oldTemp;
+    process.env.TMP = oldTmp;
+  }
+});
+
+// ⑦ #84 审校·低（端到端钉）：scanSelfHits 返回 {error} 后，main 必须打「自检自身出错」且 exit≠0。
+// 脚本级无法注入 gitUsable 的 exec，所以分两半钉：
+//   (a) 进程内：gitUsable 抛未知 errno → scanSelfHits 返回 {error} 而不是 skipped/上抛裸崩；
+//   (b) 脚本级：让 checkDiff（try 内同一 catch 通道）抛错 → 断言统一文案 + exit≠0。
+test('⑦a 未知 errno 在 scanSelfHits 内 → 返回 {error}，不裸崩、不 SKIP', () => {
+  const fake = () => { const error = new Error('engine boom'); error.code = 'EWHATEVER'; throw error; };
+  const self = scanSelfHits([], fake);
+  assert.equal(self.skipped, false, JSON.stringify(self));
+  assert.match(String(self.error?.message), /engine boom/);
+});
+
+test('⑦b 判据引擎在 try 内抛错 → 脚本含「自检自身出错」且 exit≠0', () => {
+  const root = fixture();
+  try {
+    writeFileSync(
+      join(root, 'lib', 'studio-constraints.js'),
+      "export const BUILTIN = [];\nexport function checkDiff() { throw new Error('engine boom (#84 ⑦b 注入)'); }\n",
+      'utf8',
+    );
+    const { code, out } = runScript(root);
+    assert.notEqual(code, 0, `应当非 0 退出，实际 ${code}\n${out}`);
+    assert.match(out, /自检自身出错/, out);
+    assert.doesNotMatch(out, /^\s*PASS/m, out);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // ⑤ #84：git 不可用 + 白名单坏 → 仍走「自检自身出错」通道，不能静默 SKIP 成 exit 0。

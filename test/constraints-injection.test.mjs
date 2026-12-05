@@ -244,3 +244,71 @@ test('条数不漂移：tools.js description 里的「内置 N 条」跟 BUILTIN
     assert.equal(n, BUILTIN.length, `tools.js 写「内置 ${n} 条」，实际 BUILTIN.length=${BUILTIN.length} —— 条数漂了`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// #80：嵌套模板与判不了信号
+// ---------------------------------------------------------------------------
+
+test('#80 嵌套模板：三元内层带注入 ${x ? `--author=${x}` : "--all"} → FAIL', () => {
+  const res = run([
+    'export function f(runCommand, x) {',
+    // gate: safe 测试夹具：下面这行是被测样例文本，不是真的 runCommand 调用
+    '  return runCommand(`git log ${x ? `--author=${x}` : "--all"}`);', // gate: safe 测试夹具
+    '}',
+  ]);
+  assert.equal(res.verdict, 'FAIL', JSON.stringify(res.hits));
+  assert.equal(res.mine.length, 1);
+  // evidence 要点名内层的 --author=${x}
+  assert.match(res.mine[0].evidence, /--author=\$\{x\}/, JSON.stringify(res.mine[0]));
+});
+
+test('#80 嵌套模板：三元内层 ${x ? `--grep=${x}` : ""} → 也命中（内层插值是真注入点）', () => {
+  const res = run([
+    'export function f(runCommand, x) {',
+    // gate: safe 测试夹具：下面这行是被测样例文本，不是真的 runCommand 调用
+    '  return runCommand(`git log ${x ? `--grep=${x}` : ""}`);', // gate: safe 测试夹具
+    '}',
+  ]);
+  assert.equal(res.mine.length, 1, JSON.stringify(res.mine));
+});
+
+test('#80 嵌套模板：内层插值过消毒器 → 放行', () => {
+  const res = run([
+    'export function f(runCommand, x) {',
+    '  return runCommand(`git log ${x ? `--author=${normalizeIssueId(x)}` : "--all"}`);',
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});
+
+test('#80 嵌套模板：内层消毒、外层另一分支裸插值 → 仍 FAIL（外层文本盖不住第二分支）', () => {
+  const res = run([
+    'export function f(runCommand, x, ok) {',
+    // gate: safe 测试夹具：下面这行是被测样例文本，不是真的 runCommand 调用
+    '  return runCommand(`git log ${ok ? `--author=${normalizeIssueId(x)}` : `--grep=${x}`}`);', // gate: safe 测试夹具
+    '}',
+  ]);
+  assert.equal(res.mine.length, 1, JSON.stringify(res.mine));
+});
+
+test('#80 gate: safe 只豁免当前 sink：同一行第二个未声明的 sink → FAIL', () => {
+  const res = run([
+    'export function f(runCommand, id, x) {',
+    // gate: safe 测试夹具：下面这行是被测样例文本，不是真的 runCommand 调用
+    '  runCommand(`git log --grep="${id}"`); // gate: safe id 已锚定  runCommand(`echo ${x}`);', // gate: safe 测试夹具
+    '}',
+  ]);
+  assert.equal(res.mine.length, 1, JSON.stringify(res.mine));
+  assert.match(res.mine[0].evidence, /\$\{x\}/, JSON.stringify(res.mine[0]));
+});
+
+test('#80 已知边界（不修）：跨行实参列表维持放过', () => {
+  const res = run([
+    'export function f(runCommand, id) {',
+    '  runCommand(',
+    '    `git log --grep="${id}"`,',
+    '  );',
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});

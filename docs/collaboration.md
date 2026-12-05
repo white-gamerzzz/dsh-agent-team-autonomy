@@ -120,6 +120,8 @@
 
 审计是**可选的人工复核票**，判据闸是**合并闸自己跑的硬闸**（在可写会话里跑，git 一定跑得动）。两者不同源、不能互相顶替：审计票免了，判据照样跑。
 
+**审校 PASS 后的自动合并（#86）与审计的时序**：审校一 PASS 就会自动走合并闸并落地（转 DONE + 拆副本），所以**审计必须与审校并行派**（审校还没结算就 `code_op dispatch role=auditor`），审校 PASS 之后不再接受审计票 —— 合并完的单是 DONE，`bindExisting`/dispatch 一律 `ISSUE_CLOSED`，事后补的审计票没有落点，`AUDIT_FAILED` 否决权也就无从触发。例外：单子标了 `auditRequired`（或审计票已在飞）时自动合并会让位，停在 REVIEW 等审计票落地后人工 `code_merge`。
+
 ## 9. Agent 代劳合并：两层
 
 - **硬规则合并 = GitHub auto-merge**（原生，零代码）：`gh pr merge --auto --squash` 点上即可

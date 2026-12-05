@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { gitUsable } from '../scripts/self-check-constraints.mjs';
+import { gitUsable, scanSelfHits } from '../scripts/self-check-constraints.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
@@ -75,9 +75,9 @@ test('③ lib/adapters/ 下新增带裸插值的 sink → 第 1 项命中它', (
   }
 });
 
-// ④ #84：受限环境里 `git --version` 可能因「不许捕获子进程输出」而 EPERM，那不是 git 不可用。
-// 钉两件事：探测本身不依赖管道（stdio 必须 'ignore'），失败原因按 errno 分开写。
-test('④ EPERM 探测失败 → 理由说「禁止捕获」而不是「未安装」，且探测不用管道 stdio', () => {
+// ④ #84：探测必须**镜像执行**。判据引擎要读到 `git diff` 输出，执行就是管道；探测若放宽成
+// `stdio:'ignore'`，禁管道环境里探测通过、执行 EPERM，环境限制就被误报成引擎故障。
+test('④ 探测与执行同一 stdio（管道）；EPERM 说「禁止捕获」而不是「未安装」', () => {
   const calls = [];
   const fake = (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
@@ -86,7 +86,11 @@ test('④ EPERM 探测失败 → 理由说「禁止捕获」而不是「未安�
     throw error;
   };
   const why = gitUsable(fake);
-  assert.equal(calls[0].opts.stdio, 'ignore', '探测不该依赖管道 stdio，否则受限环境必然误报');
+  assert.deepEqual(
+    calls[0].opts.stdio,
+    ['ignore', 'pipe', 'pipe'],
+    '探测的 stdio 必须与执行一致（执行要读 git diff 输出），否则受限环境必然误报',
+  );
   assert.match(why, /禁止捕获/, why);
   assert.doesNotMatch(why, /未安装/, why);
   assert.match(why, /EPERM/, '原因要带上真实 errno，别只说「git 不可用」');
@@ -95,6 +99,30 @@ test('④ EPERM 探测失败 → 理由说「禁止捕获」而不是「未安�
 test('④b ENOENT → 才说「未安装 git」', () => {
   const fake = () => { const error = new Error('spawnSync git ENOENT'); error.code = 'ENOENT'; throw error; };
   assert.match(gitUsable(fake), /未安装/, 'ENOENT 是唯一能断言「没装」的证据');
+});
+
+// ④c 非环境类异常（引擎/签名坏了）不得被当成 SKIP：必须抛出去走 failSelf。
+test('④c 未知 errno → 抛出（走「自检自身出错」通道，不混进 SKIP）', () => {
+  const fake = () => { const error = new Error('boom'); error.code = 'EWHATEVER'; throw error; };
+  assert.throws(() => gitUsable(fake), /boom/);
+});
+
+// ⑥ #84 审校的核心洞：探测通过、执行才 EPERM → 结论必须是 SKIP（没有判定力），
+// 不得是 error（「自检自身出错」）。main() 见 skipped 就打印「第 1 项未判定」并 exit 0。
+test('⑥ 探测通过但执行 EPERM → SKIP（不是「自检自身出错」）', () => {
+  const calls = [];
+  const fake = (cmd, args) => {
+    calls.push(args);
+    if (args.includes('--version')) return ''; // 探测这一步放行
+    const error = new Error('spawnSync git EPERM');
+    error.code = 'EPERM';
+    throw error;
+  };
+  const self = scanSelfHits([], fake);
+  assert.equal(self.error, undefined, '环境限制不能被当成引擎故障');
+  assert.equal(self.skipped, true, `应当是 SKIP，实际 ${JSON.stringify(self)}`);
+  assert.match(self.reason, /禁止捕获/, self.reason);
+  assert.doesNotMatch(self.reason, /自检自身出错|未安装/, 'SKIP 理由必须是「环境没判定力」，不是故障/未装');
 });
 
 // ⑤ #84：git 不可用 + 白名单坏 → 仍走「自检自身出错」通道，不能静默 SKIP 成 exit 0。

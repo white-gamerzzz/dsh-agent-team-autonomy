@@ -11,10 +11,13 @@
 // 白名单用「路径 + 该行原文」做身份，不用行号：行号会在任何人往上面插一行时全部失效，
 // 那是噪音不是信号；原文变了才是真该重看一遍。line 字段只留给人看，不参与匹配。
 //
-// 退出码：1/2 任一失败 → 1；3 只打印。git 不可用（`git --version` 跑不起来）或 checkDiff
-// 返回 UNKNOWN → 第 1 项 SKIP（显著标出 + 汇总行说明覆盖缺口），按 exit 0 处理，因为此时它
-// 没有判定力。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：判据引擎崩了、白名单 JSON 坏了、
-// checkDiff 改了签名，这些和「本机没有 git」完全是两回事，混进 SKIP 通道就是无声失效（#83）。
+// 退出码：1/2 任一失败 → 1；3 只打印。第 1 项**没有判定力**时 SKIP（显著标出 + 汇总行说明覆盖
+// 缺口），按 exit 0 处理。没有判定力只有两种：git 没装（ENOENT），或本环境禁止捕获子进程输出
+// （EPERM/EACCES —— 判据引擎读不到 `git diff`）。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：
+// 判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名，这些和「环境跑不了 git」完全是两回事，
+// 混进 SKIP 通道就是无声失效（#83）。
+// 探测的 stdio 必须与执行一致（#84 审校）：探测放宽成 'ignore' → 探测通过而执行 EPERM →
+// 环境限制被误报成引擎故障，谎报只是换了个字段名。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,33 +78,47 @@ function libFiles() {
   return out;
 }
 
+// 判据引擎要读 `git diff` 输出，所以执行必然用管道；探测必须与执行同一形态（#84）。
+const EXEC_STDIO = ['ignore', 'pipe', 'pipe'];
+
 /**
- * git 到底能不能跑。返回 null = 能用；否则返回**如实的**原因（#84）。
- * `stdio: 'ignore'`：这个探测不需要输出，用管道会让「禁管道 stdio」的沙箱（如审校只读沙箱）
- * 以 EPERM 失败，把「git 装着、只是不许捕获子进程输出」谎报成「git 不可用」。
+ * 是不是「环境不许捕获子进程输出」。命中返回如实的理由，否则 null。
+ * EPERM/EACCES 与「git 不可用」是两回事：git 可能装着，只是这个沙箱不让读它的输出。
+ */
+function captureRefused(error) {
+  const code = error?.code;
+  if (code !== 'EPERM' && code !== 'EACCES') return null;
+  return `本环境禁止捕获子进程输出（${code}；git 本身可能可用，但判据引擎拿不到 git diff 输出）`;
+}
+
+/**
+ * git 到底能不能跑。返回 null = 能判定；否则返回**如实的**不能判定原因（#84）。
  * exec 可注入，供用例模拟 EPERM / ENOENT。
  */
 export function gitUsable(exec = execFileSync) {
   try {
-    exec('git', ['--version'], { stdio: 'ignore' });
+    exec('git', ['--version'], { encoding: 'utf8', stdio: EXEC_STDIO });
     return null;
   } catch (error) {
     if (error?.code === 'ENOENT') return '未安装 git（PATH 里找不到 git 可执行文件）';
-    return `本环境禁止捕获子进程输出（${error?.code ?? error?.message ?? '未知错误'}；git 本身可能可用）`;
+    const refused = captureRefused(error);
+    if (refused) return refused;
+    throw error; // 非环境类异常：自检自身出错，交给 failSelf，不混进 SKIP
   }
 }
 
 /**
  * 1. 自指命中：把 lib/**\/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
+ * exec 可注入：用例要模拟「探测通过、执行 EPERM」。
  * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
  */
-function scanSelfHits(allow) {
+export function scanSelfHits(allow, exec = execFileSync) {
   const files = libFiles();
-  const why = gitUsable();
+  const why = gitUsable(exec);
   if (why) return { skipped: true, reason: why };
   const tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
   try {
-    const git = (...args) => execFileSync('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const git = (...args) => exec('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: EXEC_STDIO });
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'self-check@local');
     git('config', 'user.name', 'self-check');
@@ -127,8 +144,11 @@ function scanSelfHits(allow) {
       stale: allow.filter((a) => !hitKeys.has(keyOf(a.path, a.snippet))),
     };
   } catch (error) {
-    // 走到这里说明不是「git 不可用」——白名单坏了、checkDiff 签名变了、引擎抛了。
-    // 这些是自检自身出错，按 FAIL 处理；吞成 SKIP 会让闸静默失效。
+    // 第二道闸：探测通过、执行才被环境拒绝，仍是「没有判定力」，与探测同一结论；
+    // 不这样分档就会把环境限制报成引擎故障 —— 谎报只是换了字段名（#84 审校）。
+    const refused = captureRefused(error);
+    if (refused) return { skipped: true, reason: refused };
+    // 其余：白名单坏了、checkDiff 签名变了、引擎抛了 —— 自检自身出错，按 FAIL 处理。
     return { skipped: false, error, hits: [], newHits: [], stale: [] };
   } finally {
     rmSync(tmp, { recursive: true, force: true });

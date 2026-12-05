@@ -3,13 +3,13 @@
 // lib/adapters 里的 sink 也要被扫到。旧实现把两者都吞成 SKIP，①③ 会红。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { gitUsable, scanSelfHits } from '../scripts/self-check-constraints.mjs';
+import { diffRefused, gitUsable, scanSelfHits } from '../scripts/self-check-constraints.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
@@ -22,12 +22,31 @@ function fixture() {
 }
 
 function runScript(root, env = process.env) {
-  const res = spawnSync(process.execPath, [join(root, 'scripts', 'self-check-constraints.mjs')], {
-    encoding: 'utf8',
-    env,
-    cwd: root,
-  });
-  return { code: res.status, out: `${res.stdout ?? ''}${res.stderr ?? ''}` };
+  // 取输出必须走文件，不能用管道（#85）：本单要修的正是「禁管道」环境，那里 spawnSync 用
+  // 管道取输出会 status=null、stdout=''，下面五条用例就全变成空断言（assert.match('' , …) 恒红
+  // 或恒绿，取决于断言方向）——测试自己先把被测环境排除掉了。
+  const logDir = mkdtempSync(join(tmpdir(), 'cs-selfcheck-log-'));
+  const outPath = join(logDir, 'out.txt');
+  const errPath = join(logDir, 'err.txt');
+  let fd1 = openSync(outPath, 'w');
+  let fd2 = openSync(errPath, 'w');
+  try {
+    const res = spawnSync(process.execPath, [join(root, 'scripts', 'self-check-constraints.mjs')], {
+      env,
+      cwd: root,
+      stdio: ['ignore', fd1, fd2],
+    });
+    closeSync(fd1); closeSync(fd2);
+    fd1 = null; fd2 = null;
+    let out = `${readFileSync(outPath, 'utf8')}${readFileSync(errPath, 'utf8')}`;
+    // status=null 表示进程没正常起/被杀，真实原因在 res.error 里，拼进去才定位得到
+    if (res.status === null) out += `\n[spawnSync 未拿到退出码] ${res.error?.stack ?? res.error ?? '（无 error）'}`;
+    return { code: res.status, out };
+  } finally {
+    if (fd1 != null) closeSync(fd1);
+    if (fd2 != null) closeSync(fd2);
+    rmSync(logDir, { recursive: true, force: true });
+  }
 }
 
 test('① 自检自身出错（白名单 JSON 坏了）→ exit≠0 且点明「自检自身出错」', () => {
@@ -192,7 +211,7 @@ test('⑦b 判据引擎在 try 内抛错 → 脚本含「自检自身出错」�
   try {
     writeFileSync(
       join(root, 'lib', 'studio-constraints.js'),
-      "export const BUILTIN = [];\nexport function checkDiff() { throw new Error('engine boom (#84 ⑦b 注入)'); }\n",
+      "export const GIT_STDIO = ['ignore', 'pipe', 'pipe'];\nexport const BUILTIN = [];\nexport function checkDiff() { throw new Error('engine boom (#84 ⑦b 注入)'); }\n",
       'utf8',
     );
     const { code, out } = runScript(root);
@@ -217,4 +236,52 @@ test('⑤ git 不可用 + 白名单坏 → 含「自检自身出错」且 exit�
     rmSync(root, { recursive: true, force: true });
     rmSync(emptyPath, { recursive: true, force: true });
   }
+});
+
+// ============ #85：UNKNOWN 必须重新取证，不得靠 reason 字符串猜 ============
+
+const realExec = execFileSync;
+
+/** 真实 git，只把 `init -b main` 改成 `init -b trunk`：造出没有 main/master 基线的临时仓。 */
+function execWithoutMainBranch(cmd, args, opts) {
+  const next = args[args.length - 2] === '-b' && args[args.length - 1] === 'main'
+    ? [...args.slice(0, -1), 'trunk']
+    : args;
+  return realExec(cmd, next, opts);
+}
+
+// ⑧ 基线缺失：git 完全可用（探针跑通）但仓里没有 main/master → UNKNOWN 是真故障，走 error 不走 skipped。
+test('⑧ UNKNOWN=找不到基线分支（探针跑通）→ {error}，不得 skipped', () => {
+  const self = scanSelfHits([], execWithoutMainBranch);
+  assert.equal(self.skipped, false, `不得 SKIP：${JSON.stringify(self).slice(0, 400)}`);
+  assert.ok(self.error, '应返回 error 走 FAIL 通道');
+  assert.match(String(self.error.message), /基线分支/, self.error?.message);
+  assert.equal(self.error.code, 'EUNKNOWNNOTENV');
+});
+
+// ⑨ 探针抛 EPERM(spawnSync git)：与执行同形态的探测证实确实是环境限制 → 如实 SKIP。
+// 注意：lib 的 checkDiff 用自己的 execFileSync，exec 注入只影响本脚本自己的 git 调用 ——
+// 所以先用 execWithoutMainBranch 让 checkDiff 走进 UNKNOWN（基线缺失），再让探针抛 EPERM。
+test('⑨ git diff 探针抛 EPERM(spawnSync git) → skipped，reason 含「禁止捕获」', () => {
+  const self = scanSelfHits([], (cmd, args, opts) => {
+    if (args.includes('diff')) { const error = new Error('EPERM spawnSync git'); error.code = 'EPERM'; error.syscall = 'spawnSync git'; throw error; }
+    return execWithoutMainBranch(cmd, args, opts);
+  });
+  assert.equal(self.skipped, true, JSON.stringify(self).slice(0, 400));
+  assert.match(self.reason, /禁止捕获/);
+  assert.doesNotMatch(self.reason, /自检自身出错/);
+});
+
+// ⑩ 探针抛 EPERM(mkdir)：git 本身能跑，但 checkDiff 仍 UNKNOWN → 不是环境限制，必须 FAIL。
+test('⑩ git diff 探针抛 EPERM(mkdir) → diffRefused=null，端到端走 {error}', () => {
+  const throwing = () => { const error = new Error('EPERM: operation not permitted, mkdir'); error.code = 'EPERM'; error.syscall = 'mkdir'; throw error; };
+  // 直接量 diffRefused：probe 抛 mkdir EPERM → captureRefused 必须判 null（不是 spawn 层）
+  assert.equal(diffRefused('x', throwing), null, 'mkdir EPERM 不是环境限制，diffRefused 应返回 null');
+  // 端到端：基线缺失 + diff 抛 mkdir EPERM → scanSelfHits 走 error，不得 skipped
+  const self = scanSelfHits([], (cmd, args, opts) => {
+    if (args.includes('diff')) { const error = new Error('EPERM mkdir'); error.code = 'EPERM'; error.syscall = 'mkdir'; throw error; }
+    return execWithoutMainBranch(cmd, args, opts);
+  });
+  assert.equal(self.skipped, false, JSON.stringify(self).slice(0, 400));
+  assert.ok(self.error);
 });

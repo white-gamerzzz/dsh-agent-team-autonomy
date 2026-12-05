@@ -75,13 +75,19 @@ function libFiles() {
   return out;
 }
 
-/** git 到底能不能跑。判「判不了」靠这个事实，不靠 catch 到的错误文本。 */
-function gitUsable() {
+/**
+ * git 到底能不能跑。返回 null = 能用；否则返回**如实的**原因（#84）。
+ * `stdio: 'ignore'`：这个探测不需要输出，用管道会让「禁管道 stdio」的沙箱（如审校只读沙箱）
+ * 以 EPERM 失败，把「git 装着、只是不许捕获子进程输出」谎报成「git 不可用」。
+ * exec 可注入，供用例模拟 EPERM / ENOENT。
+ */
+export function gitUsable(exec = execFileSync) {
   try {
-    execFileSync('git', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    return true;
-  } catch {
-    return false;
+    exec('git', ['--version'], { stdio: 'ignore' });
+    return null;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return '未安装 git（PATH 里找不到 git 可执行文件）';
+    return `本环境禁止捕获子进程输出（${error?.code ?? error?.message ?? '未知错误'}；git 本身可能可用）`;
   }
 }
 
@@ -89,9 +95,10 @@ function gitUsable() {
  * 1. 自指命中：把 lib/**\/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
  * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
  */
-function scanSelfHits() {
+function scanSelfHits(allow) {
   const files = libFiles();
-  if (!gitUsable()) return { skipped: true, reason: 'git 不可用（git --version 跑不起来）' };
+  const why = gitUsable();
+  if (why) return { skipped: true, reason: why };
   const tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
   try {
     const git = (...args) => execFileSync('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -111,7 +118,6 @@ function scanSelfHits() {
     const hits = res.hits
       .filter((h) => h.id === INJECTION_ID)
       .map((h) => ({ path: h.path, line: h.line, snippet: snippetAt(h.path, h.line), evidence: h.evidence }));
-    const allow = loadAllow();
     const allowed = new Set(allow.map((a) => keyOf(a.path, a.snippet)));
     const hitKeys = new Set(hits.map((h) => keyOf(h.path, h.snippet)));
     return {
@@ -193,15 +199,30 @@ function scanGateSafe() {
   return out;
 }
 
+/**
+ * 「自检自身出错」唯一通道（#84）：判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名 ——
+ * 这些和「本机没有 git」是两回事，必须同一条文案 + 非 0 退出，混进 SKIP 就是无声失效。
+ */
+function failSelf(error, what) {
+  console.error(`\n!! 自检自身出错（不是「判不了」，按 FAIL 处理）：${what}`);
+  console.error(error?.stack ?? String(error));
+  return `${what}：${error?.message ?? String(error)} —— 没有判定力，不能当通过`;
+}
+
 function main() {
   const problems = [];
 
+  // 白名单先读一遍：它与 git 能不能用无关，不能只在第 1 项跑得动时才校验，
+  // 否则「git 不可用 + 白名单坏」会静默 SKIP 成 exit 0。
+  let allow = [];
+  let allowErr = null;
+  try { allow = loadAllow(); } catch (error) { allowErr = error; }
+  if (allowErr) problems.push(failSelf(allowErr, '白名单 scripts/constraint-self-allow.json 读不了'));
+
   console.log('== 1. 自指命中（lib/**/*.js 全量当新增行跑 shell-template-injection）==');
-  const self = scanSelfHits();
+  const self = allowErr ? { skipped: true, reason: '白名单读不了，无从判定' } : scanSelfHits(allow);
   if (self.error) {
-    console.error('\n!! 自检自身出错（不是「判不了」，按 FAIL 处理）');
-    console.error(self.error?.stack ?? String(self.error));
-    problems.push(`自检自身出错：${self.error?.message ?? String(self.error)} —— 第 1 项没有判定力，不能当通过`);
+    problems.push(failSelf(self.error, '第 1 项跑不动'));
   } else if (self.skipped) {
     console.log('');
     console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
@@ -209,7 +230,6 @@ function main() {
     console.log('!! 自指命中这项在本次运行里没有判定力，覆盖缺口见末尾汇总');
     console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
   } else {
-    const allow = loadAllow();
     console.log(`实际命中 ${self.hits.length} 条，白名单 ${allow.length} 条`);
     for (const h of self.hits) console.log(`  ${h.path}:${h.line} — ${h.evidence}`);
     for (const h of self.newHits) {

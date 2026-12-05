@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { gitUsable } from '../scripts/self-check-constraints.mjs';
+
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
 /** 复制 scripts/ + lib/ 到临时根：脚本按自己的位置算 ROOT，于是它以为那就是仓库。 */
@@ -70,5 +72,42 @@ test('③ lib/adapters/ 下新增带裸插值的 sink → 第 1 项命中它', (
     assert.match(out, /自指命中未登记/, out);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// ④ #84：受限环境里 `git --version` 可能因「不许捕获子进程输出」而 EPERM，那不是 git 不可用。
+// 钉两件事：探测本身不依赖管道（stdio 必须 'ignore'），失败原因按 errno 分开写。
+test('④ EPERM 探测失败 → 理由说「禁止捕获」而不是「未安装」，且探测不用管道 stdio', () => {
+  const calls = [];
+  const fake = (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    const error = new Error('spawnSync git EPERM');
+    error.code = 'EPERM';
+    throw error;
+  };
+  const why = gitUsable(fake);
+  assert.equal(calls[0].opts.stdio, 'ignore', '探测不该依赖管道 stdio，否则受限环境必然误报');
+  assert.match(why, /禁止捕获/, why);
+  assert.doesNotMatch(why, /未安装/, why);
+  assert.match(why, /EPERM/, '原因要带上真实 errno，别只说「git 不可用」');
+});
+
+test('④b ENOENT → 才说「未安装 git」', () => {
+  const fake = () => { const error = new Error('spawnSync git ENOENT'); error.code = 'ENOENT'; throw error; };
+  assert.match(gitUsable(fake), /未安装/, 'ENOENT 是唯一能断言「没装」的证据');
+});
+
+// ⑤ #84：git 不可用 + 白名单坏 → 仍走「自检自身出错」通道，不能静默 SKIP 成 exit 0。
+test('⑤ git 不可用 + 白名单坏 → 含「自检自身出错」且 exit≠0', () => {
+  const root = fixture();
+  const emptyPath = mkdtempSync(join(tmpdir(), 'cs-nopath-'));
+  try {
+    writeFileSync(join(root, 'scripts', 'constraint-self-allow.json'), '[{broken', 'utf8');
+    const { code, out } = runScript(root, { ...process.env, PATH: emptyPath, Path: emptyPath });
+    assert.notEqual(code, 0, `应当非 0 退出，实际 ${code}\n${out}`);
+    assert.match(out, /自检自身出错/, out);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(emptyPath, { recursive: true, force: true });
   }
 });

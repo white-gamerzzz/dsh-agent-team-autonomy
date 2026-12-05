@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- #86：审校 PASS 后自动合并（人只在闸失败时介入）。
+  - `lib/studio-dispatch.js`：新增 `landMerge`（合并善后五步：settleIssue → cleanupWorkspace → cleanupReviewScratch → buildOnMain → forceHeartbeat）与 `cleanupAfterPr`，`buildOnMain` 一并从 `tools.js` 搬来；`cleanupWorkspace`/PR 路径的删除腿收成同一份，谁都不用再抄一遍。
+  - `lib/index.js`：`autoMergeAfterPass` 在 reviewer PASS 结算后自动调 `mergeWorkspace`（`agent: null`，自动路径拿不到放行身份）→ 成功走 `landMerge` 并记一条进度；`APPROVAL_REQUIRED` 不重试 approve，`reviewNote` 指向 `approve=true` 人工放行；其余失败把 `code` 与首行原因写进 `reviewNote`。`config.autoMerge`（默认开）可整段关掉。
+  - `test/auto-merge.test.mjs` 五例：真合并转 DONE 并拆副本 / APPROVAL_REQUIRED 不自动放行 / USER_DRIFT 写 reviewNote 不静默 / `autoMerge:false` 不合并 / `tools.js` 不再自己拆副本。
 - #76：被审对象绑定 + 契约键差告警。
   - `lib/studio-dispatch.js`：派审校/审计时把 `pendingCommit.sha` 记进台账 `reviewBindSha`（机制级：闸已经在派单前把副本提交干净，这个 sha 就是审校者看到的那一版）。`recordReview` 读台账时若 `reviewBindSha` 与副本现 HEAD 相等 → 绑它；不等（实现者审校期间又提交）→ 照旧绑现 HEAD，并在返回里带 `note` 写明「本次 PASS 绑的是新 HEAD」。合并闸的 `REVIEW_STALE` 逻辑不变。
   - `buildReviewPrompt`：去掉「`git diff HEAD`（还没提交的改动）」一行（派审前副本已提交干净，恒为空），换成 `git show --stat HEAD` —— 审校者要看的就是这份提交。

@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- #88：不允许拆掉「干净但仍有未合并提交」的副本；分支已消失时不静默开空副本。
+  - `lib/studio-dispatch.js`：新增导出 `unmergedCount(dir, issueId, runCommand)` —— `git rev-list --count "main..issue-<id>"`（没有 main 试 master，探不到/非数字返 `null` 表示判不了）。
+  - `cleanupWorkspace`：dirty 闸之后、`removeWorktree` 之前加未合并闸，`unmerged > 0 && !force` → `{ok:false, code:'WORKTREE_UNMERGED'}`，目录与分支都不动；`null` 保持原行为。
+  - `removeWorktree({ force })`：删分支前自己再数一遍，`unmerged > 0 && !force` 时只拆目录、保留分支并返回 `branchKept:'issue-<id>'`。`cleanupWorkspace` 把自己的 force 传下去，显式丢弃（`cancel removeCopy=true`）不再被这层挡住。
+  - `ensureWorktree`：`hasBranch === false` 时先探台账 `progress`/`report`/`review`/`audit`（再退 `git reflog show`），有痕迹返 `WORKTREE_BRANCH_GONE` 并给找回命令，不再 `add -b` 开一个空副本让审校审空 diff。
+  - `lib/index.js`：派单失败的清理把 `WORKTREE_UNMERGED` 的说明并进 `issue.error`，点明「成果还在 `issue-<id>` 分支上」。
+  - 测试 `test/worktree-preserve.test.mjs` 五条（拒拆保留分支与目录 / `force` 才丢 / `removeWorktree` 留分支回报 / 分支不见了拒重建 / 全新单照旧 `add -b`），另加一条「`unmergedCount` 判不了时保持旧行为」。
+  - 文档：`docs/scheduling-architecture.md` §L4 补「干净 ≠ 可拆」与找回路径。
 - #86：审校 PASS 后自动合并（人只在闸失败时介入）。
   - `lib/studio-dispatch.js`：新增 `landMerge`（合并善后五步：settleIssue → cleanupWorkspace → cleanupReviewScratch → buildOnMain → forceHeartbeat）与 `cleanupAfterPr`，`buildOnMain` 一并从 `tools.js` 搬来；`cleanupWorkspace`/PR 路径的删除腿收成同一份，谁都不用再抄一遍。
   - `lib/index.js`：`autoMergeAfterPass` 在 reviewer PASS 结算后自动调 `mergeWorkspace`（`agent: null`，自动路径拿不到放行身份）→ 成功走 `landMerge` 并记一条进度；`APPROVAL_REQUIRED` 不重试 approve，`reviewNote` 指向 `approve=true` 人工放行；其余失败把 `code` 与首行原因写进 `reviewNote`。`config.autoMerge`（默认开）可整段关掉。

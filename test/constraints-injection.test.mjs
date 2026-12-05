@@ -302,6 +302,40 @@ test('#80 gate: safe 只豁免当前 sink：同一行第二个未声明的 sink 
   assert.match(res.mine[0].evidence, /\$\{x\}/, JSON.stringify(res.mine[0]));
 });
 
+// ---------------------------------------------------------------------------
+// #82：正文里的转义反引号不是嵌套模板起点
+// ---------------------------------------------------------------------------
+
+test('#82 正文含转义反引号 + 未消毒插值 → FAIL（修前 fail-open 放过）', () => {
+  const res = run([
+    'export function f(runCommand, from) {',
+    // gate: safe 测试夹具：下面这行是被测样例文本，不是真的 runCommand 调用
+    '  return runCommand(`git log --grep="\\`${from}"`);', // gate: safe 测试夹具
+    '}',
+  ]);
+  assert.equal(res.verdict, 'FAIL', JSON.stringify(res.hits));
+  assert.equal(res.mine.length, 1, JSON.stringify(res.mine));
+  assert.match(res.mine[0].evidence, /\$\{from\}/, JSON.stringify(res.mine[0]));
+});
+
+test('#82 正文含转义反引号 + 插值已消毒 → 放行', () => {
+  const res = run([
+    'export function f(runCommand, from) {',
+    '  return runCommand(`git log --grep="\\`${normalizeIssueId(from)}"`);',
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});
+
+test('#82 正文只有转义反引号、无插值 → 不命中', () => {
+  const res = run([
+    'export function f(runCommand) {',
+    '  return runCommand(`git log --grep="\\`"`);',
+    '}',
+  ]);
+  assert.equal(res.mine.length, 0, JSON.stringify(res.mine));
+});
+
 test('#80 已知边界（不修）：跨行实参列表维持放过', () => {
   const res = run([
     'export function f(runCommand, id) {',

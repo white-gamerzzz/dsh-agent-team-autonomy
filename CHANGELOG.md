@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- #76：被审对象绑定 + 契约键差告警。
+  - `lib/studio-dispatch.js`：派审校/审计时把 `pendingCommit.sha` 记进台账 `reviewBindSha`（机制级：闸已经在派单前把副本提交干净，这个 sha 就是审校者看到的那一版）。`recordReview` 读台账时若 `reviewBindSha` 与副本现 HEAD 相等 → 绑它；不等（实现者审校期间又提交）→ 照旧绑现 HEAD，并在返回里带 `note` 写明「本次 PASS 绑的是新 HEAD」。合并闸的 `REVIEW_STALE` 逻辑不变。
+  - `buildReviewPrompt`：去掉「`git diff HEAD`（还没提交的改动）」一行（派审前副本已提交干净，恒为空），换成 `git show --stat HEAD` —— 审校者要看的就是这份提交。
+  - `lib/studio-constraints.js`：新增内置判据 `contract-key-added`（WARN，第 13 条）。合并 diff 里 `.json/.yml/.yaml` 出现**基线没有的键**时告警「是新增功能还是改了契约」；基线已有的键（改值、挪位置）不问，新建/删除整个文件不问。`WARN` 不拒合并，随回执附上。实现放在判据框架而非 `mergeWorkspace` 内联：`checkDiff` 已经收集了 added/removed 行与基线文件内容，内联要重做一遍 diff 解析。已知边界：正则启发式（`^\s*["']?key["']?\s*:`），不做 AST/YAML 解析，键在嵌套层级间移动可能漏判。
+  - `test/key-diff.test.mjs` 三例（新增键 WARN / 旧键不 WARN / 声明删除不 WARN）；`test/review-object.test.mjs` 新增 ④a④b 两例钉住绑定路径，并修掉第 101 行硬编码 `\r\n` 的断言（改成与同文件其它断言一致的归一）。
 - 审校结论绑定 commit（`review.sha`）+ 只读能力从硬闸降为软着陆（用户「方案 B + sha 绑定」）。
   - `lib/studio-dispatch.js`：新增 `worktreeState(worktree)` → `{sha, clean, dirty[]}`（`git --no-optional-locks rev-parse HEAD` + `git status --porcelain -uall`，非 git/不存在返 `null`）。`recordReview` **自己**去副本现读 HEAD 落 `review.sha`，不采信调用方传的值；审校时副本有未提交改动再记 `review.clean:false`。
   - 合并闸新增 `REVIEW_STALE`（排在 `REVIEW_REQUIRED` 之后、`AUDIT_FAILED` 之前）：副本 HEAD 与 `review.sha` 不符（审后又提交），或「审校时干净、现在有未提交改动」（合并前会 `git add -A && commit`，脏内容会绕过审校进主干）即拒，文案给重审与 `skipReview` 两条路。没有 `review.sha` 的旧台账按 legacy 放行并提示，不拒。

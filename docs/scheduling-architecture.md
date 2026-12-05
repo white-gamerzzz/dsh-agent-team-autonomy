@@ -386,7 +386,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 
 **人怎么参与**：不懂技术的用户只维护 `constraints.md` 里的话术条目，甚至不写也行（内置集先兜底）；想加约束就说一句话，主管把它转成条目。审计者不判断「这个功能是否合理」——那是主管的活，审计只判「是否踩了已知红线」。
 
-**附录 A：内置默认判据集（v1，12 条）**
+**附录 A：内置默认判据集（v1，13 条）**
 
 | id | 层级 | 判据 | 动作 |
 |---|---|---|---|
@@ -400,6 +400,7 @@ export function resume?(childId)       // 可选：dsh 有（常驻会话按 id 
 | `ci-or-hook-changed` | WARN | 改 CI、git hook、`package.json` 的 `scripts` | 记录并确认 |
 | `irreversible` | WARN | 新增行出现 `rm -rf` / `DROP TABLE` / `git reset --hard` / `--force` | 记录，确认回滚路径 |
 | `test-removed-idle` | WARN | 删掉 `*.test.*` / `demo()` 且没新增测试 | 记录 |
+| `contract-key-added` | WARN | 改动的 `.json` / `.yml` / `.yaml` 里出现了基线没有的键名（新建/删除的文件不算，基线已有该键只是挪位置也不算） | 记录并确认：新增功能还是改了对外契约 |
 | `constraint-rules-modified` | WARN（`fixed`） | diff 里出现 `docs/constraints.md` 或 `.coordinate/memory/rules.json` | 人工确认规则变更；**这条不能被项目层降级** |
 | `shell-template-injection` | FAIL（`fixed`） | 新增行把模板插值 `${…}` 拼进 shell / 正则 / eval 类 sink（只认模板字面量作第一个实参）。三个出口：表达式自带消毒器 / 同函数内调用行之前该标识符由消毒器赋值 / 同行或上一行 `// gate: safe <理由>` | 打回：插值先过白名单或加 `// gate: safe 理由` 留痕；**这条不能被项目层降级** |
 

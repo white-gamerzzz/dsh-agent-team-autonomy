@@ -75,7 +75,7 @@
 **做什么**
 1. 两个角色卡（`lib/studio-roles.js` 的 ROLES 加 `planner`/`auditor`），auditor 只读、产出 `VERDICT + 命中判据 id + 证据`。
 2. 状态机加 `PLANNING`/`AUDITING`/`APPROVING`（台账 `status` 白名单同步）。
-3. 三层判据：内置 10 条硬编码 + `<repo>/docs/constraints.md` 解析（表格）+ `rules.json` 派生；`constraints.template.md` 随插件提供。
+3. 三层判据：内置 13 条硬编码 + `<repo>/docs/constraints.md` 解析（表格）+ `rules.json` 派生；`constraints.template.md` 随插件提供。
 4. 路径判定：`path: direct|standard|full` 写进 issue，direct 跳 L2/L3；审计可升不可降。
 5. 自动放行：PASS + 风险 ≤MED → 直接 READY，不通知主管；HIGH/例外进 `APPROVING`。
 

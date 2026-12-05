@@ -98,7 +98,7 @@ test('② 派审校前未提交改动落成 commit：草稿看得到、review.sh
     const countAfter = await g(`-C "${w.worktree}" rev-list --count HEAD`);
     assert.equal(countAfter.stdout.trim(), countBefore.stdout.trim(), '合并没在副本分支上追加第二个 "issue-801 work" 提交');
     assert.equal(readFileSync(join(repo, 'f.txt'), 'utf8').replace(/\r\n/g, '\n'), 'WORK\n', '合并落地了被审的 f.txt');
-    assert.equal(readFileSync(join(repo, 'newfile.txt'), 'utf8'), 'NEW\r\n', '合并落地了被审的 newfile.txt');
+    assert.equal(readFileSync(join(repo, 'newfile.txt'), 'utf8').replace(/\r\n/g, '\n'), 'NEW\n', '合并落地了被审的 newfile.txt');
   } finally {
     cleanup();
   }
@@ -141,6 +141,52 @@ test('③ commit 失败 → 派审校被拒（WORKTREE_COMMIT_FAILED），不带
     assert.equal(rv.ok, false, '审校派单被拒');
     assert.equal(rv.code, 'WORKTREE_COMMIT_FAILED', `拒因：${JSON.stringify(rv)}`);
     assert.match(rv.reason ?? '', /simulated commit failure/, '拒因带上 git 报错');
+  } finally {
+    cleanup();
+  }
+});
+
+// #76：recordReview 的绑定对象优先取派审校时记下的 reviewBindSha（pendingCommit.sha），
+// 而不是结算那一刻的 HEAD；副本 HEAD 已前移时不静默 —— 照旧绑现 HEAD，但回执里说清楚漂了。
+test('④a recordReview：审校期间实现者又提交 → 回执明确写出「绑的是新 HEAD」', async () => {
+  const { repo, g, dispatch, cleanup } = await makeRepo('bind-stale');
+  try {
+    const w = await dispatch({ dir: repo, issue: { id: '804', title: 't', folders: ['lib'] }, prompt: '实现' });
+    assert.equal(w.ok, true, `worker 派单成功：${JSON.stringify(w)}`);
+    writeFileSync(join(w.worktree, 'f.txt'), 'REVIEWED\n');
+    const rv = await dispatch({ dir: repo, issue: { id: '804', title: 't', folders: ['lib'] }, prompt: '审校', role: 'reviewer' });
+    assert.equal(rv.ok, true, `reviewer 派单成功：${JSON.stringify(rv)}`);
+    assert.ok(rv.pendingCommit?.sha, '派审校带回 pendingCommit.sha');
+    const reviewedSha = rv.pendingCommit.sha;
+    // 审校期间实现者又提交了一份没人审的东西
+    writeFileSync(join(w.worktree, 'f.txt'), 'UNREVIEWED\n');
+    await g(`-C "${w.worktree}" -c user.name=t -c user.email=t@t commit -aqm work2`);
+    const headNow = (await g(`-C "${w.worktree}" rev-parse HEAD`)).stdout.trim();
+    assert.notEqual(headNow, reviewedSha, '前提：审校期间 HEAD 已前移');
+
+    const rec = await recordReview(repo, '804', { verdict: 'PASS', by: 'rv-804', byRole: 'reviewer' });
+    const row = await getIssue(repo, '804');
+    assert.equal(row.review.sha, headNow, '漂了就绑现 HEAD（不悄悄绑旧 sha 掩盖漂移）');
+    assert.match(rec.note ?? '', /审校期间又提交了.*绑的是新 HEAD/, `回执写明漂移：${JSON.stringify(rec.note)}`);
+  } finally {
+    cleanup();
+  }
+});
+
+test('④b recordReview：审校期间没有新提交 → 直接绑 reviewBindSha（等价旧逻辑，路径走闸）', async () => {
+  const { repo, dispatch, cleanup } = await makeRepo('bind-clean');
+  try {
+    const w = await dispatch({ dir: repo, issue: { id: '805', title: 't', folders: ['lib'] }, prompt: '实现' });
+    assert.equal(w.ok, true, `worker 派单成功：${JSON.stringify(w)}`);
+    writeFileSync(join(w.worktree, 'f.txt'), 'REVIEWED\n');
+    const rv = await dispatch({ dir: repo, issue: { id: '805', title: 't', folders: ['lib'] }, prompt: '审校', role: 'reviewer' });
+    assert.equal(rv.ok, true, `reviewer 派单成功：${JSON.stringify(rv)}`);
+    const reviewedSha = rv.pendingCommit.sha;
+
+    const rec = await recordReview(repo, '805', { verdict: 'PASS', by: 'rv-805', byRole: 'reviewer' });
+    const row = await getIssue(repo, '805');
+    assert.equal(row.review.sha, reviewedSha, '绑的就是被审 commit');
+    assert.equal(rec.note, undefined, '没漂移就不带说明');
   } finally {
     cleanup();
   }

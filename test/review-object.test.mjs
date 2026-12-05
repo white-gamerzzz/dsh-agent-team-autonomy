@@ -198,6 +198,49 @@ test('④b recordReview：审校期间没有新提交 → 直接绑 reviewBindSh
 // #76 审校遗留：④a/④b 都先造脏副本再派审校，走的是「有 pendingCommit.sha」的分支；
 // 真实主路径是「实现者提交完、副本干净」——此时 commitWorktreePending 不提交，快照必须是
 // 当前 HEAD，否则 reviewBindSha 落不进台账，PASS 照旧绑到结算时的 HEAD，缝还在原地。
+// #79：`reviewBindSha` 的语义是「审校者实际看到的那一版」，只能由 reviewer 写。
+// auditor 也是元角色，但派审计会先 commitWorktreePending —— 若共用同一字段，审计那一刻的 HEAD
+// 会覆盖审校快照，之后补记的 PASS 就绑到没人审过的 commit 上（且 bindNote 错归因成「实现者又提交」）。
+test('⑤ auditor 派单不覆盖 reviewBindSha：审校快照只由 reviewer 写', async () => {
+  const { repo, g, dispatch, cleanup } = await makeRepo('bind-audit');
+  try {
+    const w = await dispatch({ dir: repo, issue: { id: '807', title: 't', folders: ['lib'] }, prompt: '实现' });
+    assert.equal(w.ok, true, `worker 派单成功：${JSON.stringify(w)}`);
+    writeFileSync(join(w.worktree, 'f.txt'), 'REVIEWED\n');
+    const rv = await dispatch({ dir: repo, issue: { id: '807', title: 't', folders: ['lib'] }, prompt: '审校', role: 'reviewer' });
+    assert.equal(rv.ok, true, `reviewer 派单成功：${JSON.stringify(rv)}`);
+    const reviewedSha = rv.pendingCommit.sha;
+    assert.equal((await getIssue(repo, '807')).reviewBindSha, reviewedSha, '审校快照落台账');
+
+    // 审计前副本又前进了一版（实现者提交 / 审计派单自己收工作区都会这样）
+    writeFileSync(join(w.worktree, 'f.txt'), 'AFTER-REVIEW\n');
+    const aud = await dispatch({ dir: repo, issue: { id: '807', title: 't', folders: ['lib'] }, prompt: '审计', role: 'auditor' });
+    assert.equal(aud.ok, true, `auditor 派单成功：${JSON.stringify(aud)}`);
+    assert.notEqual(aud.pendingCommit?.sha, reviewedSha, '前提：审计派单落的 commit 与审校快照不同');
+
+    const row = await getIssue(repo, '807');
+    assert.equal(row.reviewBindSha, reviewedSha, '审校快照没被审计覆盖');
+    assert.equal(row.auditorChildId, aud.childId, '审计另有自己的登记位');
+  } finally {
+    cleanup();
+  }
+});
+
+test('⑤b 只派 auditor 的单不写 reviewBindSha（该字段不承载审计语义）', async () => {
+  const { repo, dispatch, cleanup } = await makeRepo('audit-only');
+  try {
+    const w = await dispatch({ dir: repo, issue: { id: '808', title: 't', folders: ['lib'] }, prompt: '实现' });
+    assert.equal(w.ok, true, `worker 派单成功：${JSON.stringify(w)}`);
+    writeFileSync(join(w.worktree, 'f.txt'), 'DIRTY\n');
+    const aud = await dispatch({ dir: repo, issue: { id: '808', title: 't', folders: ['lib'] }, prompt: '审计', role: 'auditor' });
+    assert.equal(aud.ok, true, `auditor 派单成功：${JSON.stringify(aud)}`);
+    assert.ok(aud.pendingCommit?.sha, '前提：审计前确实落了一个 commit');
+    assert.equal((await getIssue(repo, '808')).reviewBindSha, undefined, '没有审校就谈不上审校快照');
+  } finally {
+    cleanup();
+  }
+});
+
 test('④c 干净副本派审校 → reviewBindSha 记当前 HEAD，结算绑的就是它（真实主路径）', async () => {
   const { repo, g, dispatch, cleanup } = await makeRepo('bind-pristine');
   try {

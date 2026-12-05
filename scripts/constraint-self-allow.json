@@ -1,0 +1,134 @@
+[
+  {
+    "path": "lib/session-roles.js",
+    "line": 158,
+    "snippet": "return new RegExp(`^${body}$`);",
+    "reason": "body 由 scopePattern 逐段 escape 正则元字符后拼成（split('*') → replace(/[.*+?^${}()|[\\]\\\\]/g) → join('[^/]*')），插值无法注入元字符"
+  },
+  {
+    "path": "lib/studio-constraints.js",
+    "line": 73,
+    "snippet": "return new RegExp(`^${body}$`).test(p);",
+    "reason": "同上：body 由 glob 逐段 escape 后拼成，`*` 先被 split 掉再进正则"
+  },
+  {
+    "path": "lib/studio-tool-gate.js",
+    "line": 66,
+    "snippet": "return new RegExp(`^${body}$`);",
+    "reason": "同上：globOf 逐段 escape 后拼正则体"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 320,
+    "snippet": "const cur = await runCommand(`git -C \"${dir}\" rev-parse --abbrev-ref HEAD`, { cwd: dir, timeoutMs: 15000 });",
+    "reason": "dir 是本进程的仓库根（宿主/配置给的绝对路径），不是工具入参；且值在双引号内"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 391,
+    "snippet": "const cur = await runCommand(`git -C \"${dir}\" rev-parse --abbrev-ref HEAD`, { cwd: dir, timeoutMs: 15000 });",
+    "reason": "同 buildReviewPrompt：dir 是仓库根，双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 722,
+    "snippet": "runCommand(`git -C \"${wtPath}\" rev-parse --is-inside-work-tree`, { cwd: dir, timeoutMs: 30000 }).catch(() => null),",
+    "reason": "wtPath = join(dir, '.coordinate/worktrees', `issue-${issueId}`)，issueId 已过 normalizeIssueId 白名单"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 723,
+    "snippet": "runCommand(`git -C \"${wtPath}\" rev-parse --abbrev-ref HEAD`, { cwd: dir, timeoutMs: 30000 }).catch(() => null),",
+    "reason": "同上一行的 wtPath 来源"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 732,
+    "snippet": "const st = await runCommand(`git -C \"${wtPath}\" status --porcelain`, { cwd: dir, timeoutMs: 30000 }).catch(() => null);",
+    "reason": "同上"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 755,
+    "snippet": "const hasBranch = await runCommand(`git rev-parse --verify --quiet \"issue-${issueId}\"`, { cwd: dir, timeoutMs: 15000 });",
+    "reason": "issueId 经 normalizeIssueId 收成 /^[A-Za-z0-9_-]+$/，白名单外一律返回空串拒单"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1211,
+    "snippet": "const clone = await runCommand(`git clone --no-hardlinks --quiet \"${dir}\" \"${scratch}\"`, { cwd: dir, timeoutMs: 120000 });",
+    "reason": "dir 是仓库根；scratch = join(dir, '.coordinate/tmp', `review-${issueId}-${随机 base36}`)，两段都是路径且双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1216,
+    "snippet": "const co = await runCommand(`git -C \"${scratch}\" checkout --quiet \"issue-${issueId}\"`, { cwd: dir, timeoutMs: 60000 });",
+    "reason": "scratch 同上；issueId 过 normalizeIssueId"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1238,
+    "snippet": "const st = await runCommand(`git -C \"${wt}\" status --porcelain -uall`, { cwd: wt, timeoutMs: 30000 });",
+    "reason": "wt 是台账里的副本绝对路径（ensureWorktree 建的），不是外部输入"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1244,
+    "snippet": "const head = await runCommand(`git -C \"${wt}\" rev-parse HEAD`, { cwd: wt, timeoutMs: 30000 });",
+    "reason": "同上"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1264,
+    "snippet": "const head = await runCommand(`git -C \"${wt}\" rev-parse HEAD`, { cwd: wt, timeoutMs: 30000 });",
+    "reason": "同上（与 1244 同一份实现的两处调用，行文本相同故共用一条身份）"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1790,
+    "snippet": "const stash = await runCommand(`git -C \"${dir}\" stash push -u -m \"code-studio backup before issue-${id}\"`, { cwd: dir, timeoutMs: 60000 });",
+    "reason": "dir 是仓库根；id 过 normalizeIssueId，且只在 commit message 里"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1802,
+    "snippet": "try { await runCommand(`git -C \"${dir}\" merge --abort`, { cwd: dir, timeoutMs: 30000 }); } catch { /* 没冲突态时 abort 会失败，忽略 */ }",
+    "reason": "dir 是仓库根，双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1815,
+    "snippet": "const head = await runCommand(`git --no-optional-locks -C \"${dir}\" rev-parse HEAD`, { cwd: dir, timeoutMs: 30000 }).catch(() => null);",
+    "reason": "同上"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1883,
+    "snippet": "try { await runCommand(`git branch -D \"${branch}\"`, { cwd, timeoutMs: 30000 }); } catch { /* 分支删不掉不挡 */ }",
+    "reason": "branch 由调用方拼成 `issue-${normalizeIssueId(id)}`（1845 行）或取自台账，双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1888,
+    "snippet": "const r = await runCommand(`git worktree remove --force \"${worktree}\"`, { cwd, timeoutMs: 60000 });",
+    "reason": "worktree 是台账记录的副本路径，双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 1890,
+    "snippet": "try { await runCommand(`git branch -D \"${branch}\"`, { cwd, timeoutMs: 30000 }); } catch { /* 分支删不掉不挡 */ }",
+    "reason": "同上（与 1883 同一行文本的两处调用）"
+  },
+  {
+    "path": "lib/studio-repo.js",
+    "line": 109,
+    "snippet": "const res = runCommand(`git ${args}`, { cwd: dir, timeoutMs: 15000 });",
+    "reason": "args 是本模块内部写死的子命令串（唯一调用方 safeGit(dir, 'remote -v')），不接外部输入"
+  },
+  {
+    "path": "lib/studio-repo.js",
+    "line": 236,
+    "snippet": "const res = await runCommand(`git clone ${authArg} \"${url}\" \"${destDir}\"`.trim(), { cwd: undefined, timeoutMs: 300000 });",
+    "reason": "url 由 parseRepoSlug 归一后的 owner/repo 拼成 https://github.com/<slug>.git；authArg 是 base64 的 -c 头；destDir 是路径，双引号包裹"
+  }
+]

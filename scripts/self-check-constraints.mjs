@@ -11,10 +11,12 @@
 // 白名单用「路径 + 该行原文」做身份，不用行号：行号会在任何人往上面插一行时全部失效，
 // 那是噪音不是信号；原文变了才是真该重看一遍。line 字段只留给人看，不参与匹配。
 //
-// 退出码：1/2 任一失败 → 1；3 只打印。git 不可用（`git --version` 跑不起来）或 checkDiff
-// 返回 UNKNOWN → 第 1 项 SKIP（显著标出 + 汇总行说明覆盖缺口），按 exit 0 处理，因为此时它
-// 没有判定力。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：判据引擎崩了、白名单 JSON 坏了、
-// checkDiff 改了签名，这些和「本机没有 git」完全是两回事，混进 SKIP 通道就是无声失效（#83）。
+// 退出码：1/2 任一失败 → 1；3 只打印。第 1 项**没有判定力**时 SKIP（显著标出 + 汇总行说明覆盖
+// 缺口），按 exit 0 处理。没有判定力只有两种：git 没装（ENOENT），或本环境禁止捕获子进程输出
+// （EPERM/EACCES 且 syscall 是 spawn* —— 判据引擎读不到 `git diff`；fs 的 EPERM 不算，
+// 那是真故障，见 captureRefused）。**其余任何异常一律 FAIL**（打印堆栈 + exit 1）：
+// 判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名、临时目录写不了，这些和「环境跑不了 git」
+// 完全是两回事，混进 SKIP 通道就是无声失效（#83）。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,26 +77,58 @@ function libFiles() {
   return out;
 }
 
-/** git 到底能不能跑。判「判不了」靠这个事实，不靠 catch 到的错误文本。 */
-function gitUsable() {
+// 判据引擎要读 `git diff` 输出，所以执行必然用管道；探测必须与执行同一形态（#84）。
+const EXEC_STDIO = ['ignore', 'pipe', 'pipe'];
+
+/**
+ * 是不是「环境不许捕获子进程输出」。命中返回如实的理由，否则 null。
+ * EPERM/EACCES 与「git 不可用」是两回事：git 可能装着，只是这个沙箱不让读它的输出。
+ *
+ * 必须**同时锚 syscall**（#84 审校·高）：EPERM 有两个来源 ——
+ *   spawn*（`spawnSync git`）：环境禁捕获子进程输出，判据引擎读不到 git diff → SKIP 是如实结论；
+ *   fs（`mkdtemp`/`mkdir`/`copyfile`）：临时目录不可写之类，是**真故障** → 必须走 error/FAIL。
+ * 只认 code 会把后者降级成 SKIP，main() 就打「PASS（第 1 项未判定）」并 exit 0，闸假绿、
+ * `npm test` 也变绿 —— 正是 #83 堵过的「无声失效」换了个形状回来。
+ * syscall 缺失时一律不认（宁可响一声 FAIL，不静默放过）。
+ */
+function captureRefused(error) {
+  const code = error?.code;
+  if (code !== 'EPERM' && code !== 'EACCES') return null;
+  if (!String(error?.syscall ?? '').startsWith('spawn')) return null;
+  return `本环境禁止捕获子进程输出（${code}；git 本身可能可用，但判据引擎拿不到 git diff 输出）`;
+}
+
+/**
+ * git 到底能不能跑。返回 null = 能判定；否则返回**如实的**不能判定原因（#84）。
+ * exec 可注入，供用例模拟 EPERM / ENOENT。
+ */
+export function gitUsable(exec = execFileSync) {
   try {
-    execFileSync('git', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    return true;
-  } catch {
-    return false;
+    exec('git', ['--version'], { encoding: 'utf8', stdio: EXEC_STDIO });
+    return null;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return '未安装 git（PATH 里找不到 git 可执行文件）';
+    const refused = captureRefused(error);
+    if (refused) return refused;
+    throw error; // 非环境类异常：自检自身出错，交给 failSelf，不混进 SKIP
   }
 }
 
 /**
  * 1. 自指命中：把 lib/**\/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
+ * exec 可注入：用例要模拟「探测通过、执行 EPERM」。
  * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
  */
-function scanSelfHits() {
-  const files = libFiles();
-  if (!gitUsable()) return { skipped: true, reason: 'git 不可用（git --version 跑不起来）' };
-  const tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
+export function scanSelfHits(allow, exec = execFileSync) {
+  // 全部落在同一个 try 里（#84 审校·低）：gitUsable 抛错若在 try 外，会直接冒到 main()
+  // 的未捕获路径，输出里没有「自检自身出错」这句统一文案 —— 与 failSelf 的承诺不符。
+  let tmp = null;
   try {
-    const git = (...args) => execFileSync('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const files = libFiles();
+    const why = gitUsable(exec);
+    if (why) return { skipped: true, reason: why };
+    tmp = mkdtempSync(join(tmpdir(), 'cs-selfcheck-'));
+    const git = (...args) => exec('git', ['-C', tmp, ...args], { encoding: 'utf8', stdio: EXEC_STDIO });
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'self-check@local');
     git('config', 'user.name', 'self-check');
@@ -111,7 +145,6 @@ function scanSelfHits() {
     const hits = res.hits
       .filter((h) => h.id === INJECTION_ID)
       .map((h) => ({ path: h.path, line: h.line, snippet: snippetAt(h.path, h.line), evidence: h.evidence }));
-    const allow = loadAllow();
     const allowed = new Set(allow.map((a) => keyOf(a.path, a.snippet)));
     const hitKeys = new Set(hits.map((h) => keyOf(h.path, h.snippet)));
     return {
@@ -121,11 +154,15 @@ function scanSelfHits() {
       stale: allow.filter((a) => !hitKeys.has(keyOf(a.path, a.snippet))),
     };
   } catch (error) {
-    // 走到这里说明不是「git 不可用」——白名单坏了、checkDiff 签名变了、引擎抛了。
-    // 这些是自检自身出错，按 FAIL 处理；吞成 SKIP 会让闸静默失效。
+    // 第二道闸：探测通过、执行才被环境拒绝（spawn 层 EPERM），仍是「没有判定力」，与探测
+    // 同一结论；不这样分档就会把环境限制报成引擎故障 —— 谎报只是换了字段名（#84 审校）。
+    // fs 层 EPERM（mkdtemp/mkdir/copyfile）在这里**不会**被吃掉：captureRefused 锚了 syscall。
+    const refused = captureRefused(error);
+    if (refused) return { skipped: true, reason: refused };
+    // 其余：白名单坏了、checkDiff 签名变了、引擎抛了、临时目录写不了 —— 自检自身出错，按 FAIL 处理。
     return { skipped: false, error, hits: [], newHits: [], stale: [] };
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -193,15 +230,30 @@ function scanGateSafe() {
   return out;
 }
 
+/**
+ * 「自检自身出错」唯一通道（#84）：判据引擎崩了、白名单 JSON 坏了、checkDiff 改了签名 ——
+ * 这些和「本机没有 git」是两回事，必须同一条文案 + 非 0 退出，混进 SKIP 就是无声失效。
+ */
+function failSelf(error, what) {
+  console.error(`\n!! 自检自身出错（不是「判不了」，按 FAIL 处理）：${what}`);
+  console.error(error?.stack ?? String(error));
+  return `${what}：${error?.message ?? String(error)} —— 没有判定力，不能当通过`;
+}
+
 function main() {
   const problems = [];
 
+  // 白名单先读一遍：它与 git 能不能用无关，不能只在第 1 项跑得动时才校验，
+  // 否则「git 不可用 + 白名单坏」会静默 SKIP 成 exit 0。
+  let allow = [];
+  let allowErr = null;
+  try { allow = loadAllow(); } catch (error) { allowErr = error; }
+  if (allowErr) problems.push(failSelf(allowErr, '白名单 scripts/constraint-self-allow.json 读不了'));
+
   console.log('== 1. 自指命中（lib/**/*.js 全量当新增行跑 shell-template-injection）==');
-  const self = scanSelfHits();
+  const self = allowErr ? { skipped: true, reason: '白名单读不了，无从判定' } : scanSelfHits(allow);
   if (self.error) {
-    console.error('\n!! 自检自身出错（不是「判不了」，按 FAIL 处理）');
-    console.error(self.error?.stack ?? String(self.error));
-    problems.push(`自检自身出错：${self.error?.message ?? String(self.error)} —— 第 1 项没有判定力，不能当通过`);
+    problems.push(failSelf(self.error, '第 1 项跑不动'));
   } else if (self.skipped) {
     console.log('');
     console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
@@ -209,7 +261,6 @@ function main() {
     console.log('!! 自指命中这项在本次运行里没有判定力，覆盖缺口见末尾汇总');
     console.log('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
   } else {
-    const allow = loadAllow();
     console.log(`实际命中 ${self.hits.length} 条，白名单 ${allow.length} 条`);
     for (const h of self.hits) console.log(`  ${h.path}:${h.line} — ${h.evidence}`);
     for (const h of self.newHits) {

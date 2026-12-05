@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { BUILTIN, checkDiff } from '../lib/studio-constraints.js';
+import { BUILTIN, GIT_STDIO, checkDiff } from '../lib/studio-constraints.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -78,7 +78,8 @@ function libFiles() {
 }
 
 // 判据引擎要读 `git diff` 输出，所以执行必然用管道；探测必须与执行同一形态（#84）。
-const EXEC_STDIO = ['ignore', 'pipe', 'pipe'];
+// 单一来源（#85）：与 lib/studio-constraints.js 的 git() 共用同一个常量，不靠两处约定对齐。
+const EXEC_STDIO = GIT_STDIO;
 
 /**
  * 是不是「环境不许捕获子进程输出」。命中返回如实的理由，否则 null。
@@ -115,6 +116,32 @@ export function gitUsable(exec = execFileSync) {
 }
 
 /**
+ * `checkDiff` 返回 UNKNOWN 时重新取证：**别信它的 reason 字符串**（#85）。
+ *
+ * 洞的形状：`collectDiff` 把 git 失败压成 `msgOf(error)` 字符串返回，errno/syscall 在那一层
+ * 已经丢了。于是调用方只看得见一句话，只能靠字符串黑名单猜「这是环境限制还是真故障」——
+ * 猜错的方向是「找不到基线分支」被当成「本环境禁管道」，判据静默 SKIP 成 PASS。
+ *
+ * 修法是在这一层**自己跑一遍探针**，拿到真正的 error 对象再交给 captureRefused 分档：
+ *   - 探针跑通 ⇒ UNKNOWN 与「读不到 git 输出」无关，是真故障（基线缺失 / 引擎改签名）；
+ *   - 探针抛 spawn 层 EPERM/EACCES ⇒ 确实是环境限制，SKIP 如实；
+ *   - 探针抛别的 ⇒ 真故障，交给 failSelf。
+ *
+ * 探针**必须与执行同形态**（同 EXEC_STDIO、同 `-C <dir>`、同一条 git diff）：口径不一致时
+ * 探测通过、执行被拒，谎报只是换了个字段名（#84 的教训）。
+ *
+ * @returns {string|null} 命中环境限制返回理由；null = 不是环境限制
+ */
+export function diffRefused(dir, exec = execFileSync) {
+  try {
+    exec('git', ['-C', dir, 'diff', '--unified=0', '--no-color', 'HEAD'], { encoding: 'utf8', stdio: EXEC_STDIO });
+    return null; // 探针跑通 ⇒ UNKNOWN 不是环境限制
+  } catch (error) {
+    return captureRefused(error); // null = 不是 spawn 层 ⇒ 真故障
+  }
+}
+
+/**
  * 1. 自指命中：把 lib/**\/*.js 复制进一个临时 git 仓（未跟踪 = 全新增行），跑真实 checkDiff。
  * exec 可注入：用例要模拟「探测通过、执行 EPERM」。
  * @returns {{skipped:boolean, reason?:string, error?:Error, hits?:Array, newHits?:Array, stale?:Array}}
@@ -140,7 +167,16 @@ export function scanSelfHits(allow, exec = execFileSync) {
     }
 
     const res = checkDiff(tmp, { scope: ['lib'], constraints: BUILTIN });
-    if (res.verdict === 'UNKNOWN') return { skipped: true, reason: res.reason ?? 'git 判不了' };
+    if (res.verdict === 'UNKNOWN') {
+      // 不看 res.reason 的字符串（那一层已经把 errno/syscall 丢了），重新取证再分档（#85）。
+      const refused = diffRefused(tmp, exec);
+      if (refused) return { skipped: true, reason: `${refused}；引擎原话：${res.reason ?? 'git 判不了'}` };
+      // 探针跑通 / 抛的不是 spawn 层错误 ⇒ 与环境无关，是真故障（基线分支缺失、引擎改签名）。
+      const why = res.reason ?? 'git 判不了';
+      const error = new Error(`checkDiff 返回 UNKNOWN，但 git diff 探针可正常执行 —— 不是环境限制：${why}`);
+      error.code = 'EUNKNOWNNOTENV';
+      return { skipped: false, error, hits: [], newHits: [], stale: [] };
+    }
 
     const hits = res.hits
       .filter((h) => h.id === INJECTION_ID)

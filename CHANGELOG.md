@@ -29,6 +29,12 @@
   - 文案对齐（`lib/ops.js` 的 `skipTest` 参数说明、`lib/studio-dispatch.js` 的 `mergeWorkspace` 注释与 skip 注记、`docs/collaboration.md` §测试闸、`docs/scheduling-architecture.md` §6.7.1）：统一为「npm test（副本改写 scripts.test 时由闸接管：目标三段原文 + npm 系拒）」。
   - 测试 `test/merge-test-gate.test.mjs` 补 ⑩⑪⑫⑬⑭（再派发 `npm run test:unit` → `TEST_UNVERIFIED` 且零执行 / `pretest` → 按序收到 pretest、test 原文 / `posttest` 失败 → `TEST_FAILED` 且点名 / npm 系 `pretest` → `TEST_UNVERIFIED` / 中段再派发 `node prep.js && npm run test:unit` → 拒且零执行，另附 `delegatesToNpm` 五拒四放的段切分断言）；`makeRepo` 加可选 `targetScripts`，在主目录先提交 `package.json` 再开副本，避免 `package.json` add/add 冲突。
 
+- #73：教训升格流水线 —— 复发计数（派生）+ 假闸重放验证 + 升格候选成单。
+  - `lib/studio-knowledge.js`：新增 `PROMOTE_MIN = 2`、`recurrenceOf(item)`（数 `source[]` 里不同 issue，**不新增字段**——`hits` 是「被注入过几次」，当复发用就是字段语义漂移，这正是要治的病）、`promotionCandidates(root,{min})`（`@nongate` 且复发 ≥ min）。`listKnowledge` 排序在 hits 打平后按复发降序；`archiveStale` 对复发 ≥ min 的条目免疫降级（反复翻车的东西不该因为 90 天没动被归档）。
+  - `auditKnowledge` 新增 `weakGate`：`@gate` 指向存在但**挡不住合并**的判据。挡不挡得住看合并闸的实际判定（`lib/studio-gate-policy.js` 的 `INPUT_SENSITIVE`），不是看 `level`——`auth-weakened` 虽是 WARN 但命中 `INPUT_SENSITIVE` 会转 `APPROVING` 拒合并，按 level 判会把它误报成假闸。与 `invalidGate` 互斥（不存在的仍归 invalidGate）。
+  - `lib/tools.js`：新增 `code_op {op:"promote", knowledge:"<条目id>", title?}` —— 把候选铸成 READY 升格单（只成单，**不自动改 `DEFS`**：改判据等于改闸，必须人过审校闸）；写域固定 `lib/studio-constraints.js` + `test/**` + `docs/**` + `CHANGELOG.md`（**不能用条目的 `repos` 拼**——那里存的是仓库名，会生成 `<仓库名>/**` 这种永远匹配不到文件的无效写域）。`code_memory action=knowledge` 加「## 升格候选」段与 `weakGate` 渲染。
+  - 测试 `test/promotion.test.mjs` 8 例（weakGate 与 invalidGate 互斥 / WARN+INPUT_SENSITIVE 不算弱闸 / 过滤撞空也要出 / 复发计数按不同 issue / 升格候选筛选 / promote 铸单与写域 / 非候选 NOT_CANDIDATE）。
+
 ### Changed
 - 移除提示词注入（pozhang）：shim、降级 stub 与 /hz 命令一并删除，`lib/index.js` 不再引用 `@whitegamerzzz/dsh-plugin-pozhang`（中途曾有过「可选加载 + 降级 stub」的过渡实现，已随本次清理移除）。
   - 迁出：原仓 `pozhang/` 整目录（含 `assets/破障v4.md`、`assets/codex-skills-v4/` 63 个 skill）与 `lib/pozhang-settings.js` 全部移入新包 `@whitegamerzzz/dsh-plugin-pozhang`。

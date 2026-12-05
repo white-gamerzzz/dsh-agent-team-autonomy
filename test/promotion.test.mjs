@@ -37,11 +37,14 @@ test('recurrenceOf：source 里不同非空 issue 才计数；同单多 source �
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 
-test('auditKnowledge weakGate：@gate 指向真实但非 FAIL 级判据 → weakGate；不存在 → invalidGate（互斥）', async () => {
+test('auditKnowledge weakGate：挡不住合并的判据才算假闸（WARN + INPUT_SENSITIVE 不算）', async () => {
   const ws = tmpWs();
   try {
-    // dependency-added 是 WARN 级内置判据；secret-in-code 是 FAIL 级。
+    // dependency-added 是 WARN 且不在 INPUT_SENSITIVE → 真放行 → 弱闸。
+    // auth-weakened 虽是 WARN，但命中 INPUT_SENSITIVE → 转 APPROVING 拒合并 → 不是弱闸。
+    // secret-in-code 是 FAIL 级。
     await addKnowledge(ws, { rule: '弱闸经验', repos: ['lib'], source: { issue: '72' }, gate: 'dependency-added' });
+    await addKnowledge(ws, { rule: '敏感闸经验', repos: ['lib'], source: { issue: '72' }, gate: 'auth-weakened' });
     await addKnowledge(ws, { rule: '假闸经验', repos: ['lib'], source: { issue: '72' }, gate: 'no-such-gate' });
     await addKnowledge(ws, { rule: '好闸经验', repos: ['lib'], source: { issue: '72' }, gate: 'secret-in-code' });
     const audit = await auditKnowledge(ws);
@@ -118,7 +121,7 @@ test('promote：候选铸 READY 单（title/body/写域/标签），不改知识
     assert.ok(created.body.includes('@nongate:（为什么机器判不了）：「该保留哪边」'), created.body);
     assert.ok(created.body.includes('复发来源 issue：#70、#72'), created.body);
     assert.ok(created.body.includes('lib/studio-constraints.js'), 'body 必须指向 DEFS');
-    assert.deepEqual(created.write_scope, ['lib/**', 'lib/studio-constraints.js', 'test/**']);
+    assert.deepEqual(created.write_scope, ['lib/studio-constraints.js', 'test/**', 'docs/**', 'CHANGELOG.md']);
     assert.deepEqual(new Set(created.tags), new Set(['升格', 'merge', 'git']));
     assert.ok(res.text.includes('op:"submit"'), res.text);
     // 只成单：知识条目原样（status 仍 active，没被删/改）

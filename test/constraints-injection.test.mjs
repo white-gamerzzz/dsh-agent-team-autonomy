@@ -202,3 +202,14 @@ test('条数不漂移：BUILTIN 与文档附录 A 逐条一致', () => {
     `附录 A 的条数没跟着 BUILTIN 走（应为 ${BUILTIN.length} 条）`,
   );
 });
+
+// #76 审校遗留：lib/tools.js 的工具 description 里也写「内置 N 条」，附录 A 的比对抓不到它。
+// 弱校验：扫出 description 里的「内置 N 条」必须等于 BUILTIN.length —— 再漂一次就能被抓到。
+test('条数不漂移：tools.js description 里的「内置 N 条」跟 BUILTIN.length 对齐', () => {
+  const src = readFileSync(join(HERE, '..', 'lib', 'tools.js'), 'utf8');
+  const counts = [...src.matchAll(/内置 (\d+) 条/g)].map((m) => Number(m[1]));
+  assert.ok(counts.length > 0, 'tools.js 里应至少有一处「内置 N 条」文案');
+  for (const n of counts) {
+    assert.equal(n, BUILTIN.length, `tools.js 写「内置 ${n} 条」，实际 BUILTIN.length=${BUILTIN.length} —— 条数漂了`);
+  }
+});

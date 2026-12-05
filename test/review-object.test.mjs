@@ -46,6 +46,9 @@ test('① commitWorktreePending：脏副本提交成 issue-N work 并带回 sha�
     assert.equal(missing.ok, false, 'runCommand 缺席要拒');
     const clean = await commitWorktreePending(repo, '1001', rc);
     assert.deepEqual({ ok: clean.ok, committed: clean.committed }, { ok: true, committed: false }, '干净副本不提交');
+    // #76：干净副本也要带回 sha —— 当前 HEAD 就是被审对象，否则绑定机制在主路径上失效。
+    const cleanHead = (await g('rev-parse HEAD')).stdout.trim();
+    assert.equal(clean.sha, cleanHead, '干净副本带回当前 HEAD 的 sha');
     writeFileSync(join(repo, 'a.txt'), 'DIRTY\n');
     const dirty = await commitWorktreePending(repo, '#1001', rc);
     assert.equal(dirty.ok, true, `脏副本提交成功：${JSON.stringify(dirty)}`);
@@ -186,6 +189,38 @@ test('④b recordReview：审校期间没有新提交 → 直接绑 reviewBindSh
     const rec = await recordReview(repo, '805', { verdict: 'PASS', by: 'rv-805', byRole: 'reviewer' });
     const row = await getIssue(repo, '805');
     assert.equal(row.review.sha, reviewedSha, '绑的就是被审 commit');
+    assert.equal(rec.note, undefined, '没漂移就不带说明');
+  } finally {
+    cleanup();
+  }
+});
+
+// #76 审校遗留：④a/④b 都先造脏副本再派审校，走的是「有 pendingCommit.sha」的分支；
+// 真实主路径是「实现者提交完、副本干净」——此时 commitWorktreePending 不提交，快照必须是
+// 当前 HEAD，否则 reviewBindSha 落不进台账，PASS 照旧绑到结算时的 HEAD，缝还在原地。
+test('④c 干净副本派审校 → reviewBindSha 记当前 HEAD，结算绑的就是它（真实主路径）', async () => {
+  const { repo, g, dispatch, cleanup } = await makeRepo('bind-pristine');
+  try {
+    const w = await dispatch({ dir: repo, issue: { id: '806', title: 't', folders: ['lib'] }, prompt: '实现' });
+    assert.equal(w.ok, true, `worker 派单成功：${JSON.stringify(w)}`);
+    writeFileSync(join(w.worktree, 'f.txt'), 'REVIEWED\n');
+    // 实现者按标准流程自己提交，副本干净
+    await g(`-C "${w.worktree}" -c user.name=t -c user.email=t@t commit -aqm work`);
+    const st = await rc(`git -C "${w.worktree}" status --porcelain -uall`, { timeoutMs: 30000 });
+    assert.equal(String(st.stdout ?? '').trim(), '', '前提：副本干净');
+    const head = (await g(`-C "${w.worktree}" rev-parse HEAD`)).stdout.trim();
+
+    const rv = await dispatch({ dir: repo, issue: { id: '806', title: 't', folders: ['lib'] }, prompt: '审校', role: 'reviewer' });
+    assert.equal(rv.ok, true, `reviewer 派单成功：${JSON.stringify(rv)}`);
+    assert.equal(rv.pendingCommit?.committed, false, '没东西可提交');
+    assert.equal(rv.pendingCommit?.sha, head, '快照就是当前 HEAD');
+
+    const rowBefore = await getIssue(repo, '806');
+    assert.equal(rowBefore.reviewBindSha, head, '台账已写 reviewBindSha（干净副本不再漏记）');
+
+    const rec = await recordReview(repo, '806', { verdict: 'PASS', by: 'rv-806', byRole: 'reviewer' });
+    const row = await getIssue(repo, '806');
+    assert.equal(row.review.sha, head, '结算绑的就是派审时那个 HEAD');
     assert.equal(rec.note, undefined, '没漂移就不带说明');
   } finally {
     cleanup();

@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- #86：审校 PASS 后自动合并（人只在闸失败时介入）。
+  - `lib/studio-dispatch.js`：新增 `landMerge`（合并善后五步：settleIssue → cleanupWorkspace → cleanupReviewScratch → buildOnMain → forceHeartbeat）与 `cleanupAfterPr`，`buildOnMain` 一并从 `tools.js` 搬来；`cleanupWorkspace`/PR 路径的删除腿收成同一份，谁都不用再抄一遍。
+  - `lib/index.js`：`autoMergeAfterPass` 在 reviewer PASS 结算后自动调 `mergeWorkspace`（`agent: null`，自动路径拿不到放行身份）→ 成功走 `landMerge` 并记一条进度；`APPROVAL_REQUIRED` 不重试 approve，`reviewNote` 指向 `approve=true` 人工放行；其余失败把 `code` 与首行原因写进 `reviewNote`。`config.autoMerge`（默认开）可整段关掉。
+  - `test/auto-merge.test.mjs` 五例：真合并转 DONE 并拆副本 / APPROVAL_REQUIRED 不自动放行 / USER_DRIFT 写 reviewNote 不静默 / `autoMerge:false` 不合并 / `tools.js` 不再自己拆副本。
+  - 返工（审校 FAIL 六条）：① `autoMergeAfterPass` 整段进按 `.coordinate` 根的**进程内串行队列**（`withMergeLock`，多进程不管）——两单同时收尾不再并发跑 `git merge` 撞 `index.lock` 被误判 `MERGE_CONFLICT`；② **审计让位**：单子标 `auditRequired` 或 auditor 会话在飞时不自动合并，停在 REVIEW 等 `AUDIT_FAILED` 否决权保留（`docs/collaboration.md` 明写：审计必须与审校并行派）；③ `landMerge` 的成功 note / 失败信息进 `progress`，且 build 后 `lib/web-dist` 有产出时自动 `git add` + commit（`chore(web-dist): rebuild after issue-<id>`），主干不再留脏、下一次合并不再莫名 `USER_DRIFT`；④ 自动合并失败改为**拼接** reviewNote（保留 recordReview 的绑定说明），不再整字段覆盖；⑤ 用例⑤ 换成行为断言（spy runCommand：善后各步一次、web-dist 自动入库一次），并新增 ⑥ `auditRequired` 让位、⑦ `withMergeLock` 串行化两例。
 - #87：约束反推 —— 读台账里所有 `review.report` / `audit.report`，把每条发现归一成一句可核对的话，去重计数后输出候选约束清单。
   - `scripts/derive-constraints.mjs`：`extractFindings`（认列表项 / 表格行 / 加粗三种形态，抽不到整行跳过）、`normalizeConstraint`（抹路径行号、sha、单号、长反引号，压到 ≤60 字符，`key` 小写去重）、`deriveConstraints`（按单去重计入 `evidence`，count 降序再 high 降序）。CLI 默认写 `.coordinate/constraints-candidates.json`，打印 `候选 N 条（来自 M 单 / K 条发现）` + count≥2 前 10 条。
   - `package.json`：新增 `derive:constraints` 脚本。

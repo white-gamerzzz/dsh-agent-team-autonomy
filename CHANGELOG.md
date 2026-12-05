@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- #88：不允许拆掉「干净但仍有未合并提交」的副本；分支已消失时不静默开空副本。
+  - `lib/studio-dispatch.js`：新增导出 `unmergedCount(dir, issueId, runCommand)` —— `git rev-list --count "main..issue-<id>"`（没有 main 试 master，探不到/非数字返 `null` 表示判不了）。
+  - `cleanupWorkspace`：dirty 闸之后、`removeWorktree` 之前加未合并闸，`unmerged > 0 && !force` → `{ok:false, code:'WORKTREE_UNMERGED'}`，目录与分支都不动；`null` 保持原行为。
+  - `removeWorktree({ force })`：删分支前自己再数一遍，`unmerged > 0 && !force` 时只拆目录、保留分支并返回 `branchKept:'issue-<id>'`。`cleanupWorkspace` 把自己的 force 传下去，显式丢弃（`cancel removeCopy=true`）不再被这层挡住。
+  - `ensureWorktree`：`hasBranch === false` 时先探台账 `progress`/`report`/`review`/`audit`（再退 `git reflog show`），有痕迹返 `WORKTREE_BRANCH_GONE` 并给找回命令，不再 `add -b` 开一个空副本让审校审空 diff。
+  - `lib/index.js`：派单失败的清理把 `WORKTREE_UNMERGED` 的说明并进 `issue.error`，点明「成果还在 `issue-<id>` 分支上」。
+  - 测试 `test/worktree-preserve.test.mjs` 五条（拒拆保留分支与目录 / `force` 才丢 / `removeWorktree` 留分支回报 / 分支不见了拒重建 / 全新单照旧 `add -b`），另加一条「`unmergedCount` 判不了时保持旧行为」。
+  - 文档：`docs/scheduling-architecture.md` §L4 补「干净 ≠ 可拆」与找回路径。
 - #76：被审对象绑定 + 契约键差告警。
   - `lib/studio-dispatch.js`：派审校/审计时把 `pendingCommit.sha` 记进台账 `reviewBindSha`（机制级：闸已经在派单前把副本提交干净，这个 sha 就是审校者看到的那一版）。`recordReview` 读台账时若 `reviewBindSha` 与副本现 HEAD 相等 → 绑它；不等（实现者审校期间又提交）→ 照旧绑现 HEAD，并在返回里带 `note` 写明「本次 PASS 绑的是新 HEAD」。合并闸的 `REVIEW_STALE` 逻辑不变。
   - `buildReviewPrompt`：去掉「`git diff HEAD`（还没提交的改动）」一行（派审前副本已提交干净，恒为空），换成 `git show --stat HEAD` —— 审校者要看的就是这份提交。

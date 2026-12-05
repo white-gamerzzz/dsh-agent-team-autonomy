@@ -120,6 +120,30 @@
     "reason": "同上（与 1883 同一行文本的两处调用）"
   },
   {
+    "path": "lib/studio-dispatch.js",
+    "line": 712,
+    "snippet": "const exists = await runCommand(`git rev-parse --verify --quiet \"refs/heads/${branch}\"`, { cwd: dir, timeoutMs: 15000 }).catch(() => null);",
+    "reason": "branch = `issue-${normalizeIssueId(id)}`（本函数第 711 行），白名单外直接返回 null；双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 718,
+    "snippet": "const hasBase = await runCommand(`git rev-parse --verify --quiet \"refs/heads/${base}\"`, { cwd: dir, timeoutMs: 15000 }).catch(() => null);",
+    "reason": "base 取自本模块写死的字面量数组 ['main','master']，不接外部输入；双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 720,
+    "snippet": "const r = await runCommand(`git rev-list --count \"${base}..${branch}\"`, { cwd: dir, timeoutMs: 20000 }).catch(() => null);",
+    "reason": "base 是写死字面量、branch 由 normalizeIssueId 归一后拼成；双引号包裹"
+  },
+  {
+    "path": "lib/studio-dispatch.js",
+    "line": 739,
+    "snippet": "const rg = await runCommand(`git reflog show --format=%H \"issue-${issueId}\"`, { cwd: dir, timeoutMs: 15000 });",
+    "reason": "issueId 由 ensureWorktree 入口 normalizeIssueId 归一后传入（branchTraceOf 只被它调用）；双引号包裹"
+  },
+  {
     "path": "lib/studio-repo.js",
     "line": 109,
     "snippet": "const res = runCommand(`git ${args}`, { cwd: dir, timeoutMs: 15000 });",

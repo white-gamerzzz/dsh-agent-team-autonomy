@@ -123,6 +123,11 @@ flowchart TD
 
 ### L4 实现者 implementer
 - 单副本、写域互斥、落 REVIEW 前必须 commit（现有规则）。
+- **干净 ≠ 可拆**（#88）：副本没未提交改动（`git status` 干净）不代表没有成果——成果在 `issue-<id>` 分支的提交上。所以拆副本前先数 `git rev-list --count main..issue-<id>`：
+  - `>0` 且没给 `force`：`cleanupWorkspace` 返 `WORKTREE_UNMERGED`，**目录与分支都不动**（成果是唯一副本，拆掉就成孤儿提交，重派还会静默开一个空副本，审校审空 diff 也能给 PASS）；显式丢弃才走 `force:true`（`code_op cancel removeCopy=true`）。
+  - `removeWorktree` 自己再兜一层：删分支前重数一遍，还有未合并提交就只拆目录、保留分支并回报 `branchKept`。
+  - `ensureWorktree` 撞上「分支不存在但台账有 progress/report/review」时返 `WORKTREE_BRANCH_GONE`（分支被 `git branch -D` 删掉时 reflog 一起没了，所以痕迹只能从台账看），不静默 `add -b`。
+  - 已经丢了：`git reflog show issue-<id>` → `git fsck --lost-found` → `git branch issue-<id> <要接上的提交>`；插件不替你猜哪条是该留的成果。
 - 报告模板：改了什么 / 怎么验证 / 未做什么 / `- [经验]` 行（喂知识层）。
 
 ### L5 审查者 reviewer

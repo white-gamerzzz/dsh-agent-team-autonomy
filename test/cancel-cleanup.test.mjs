@@ -96,17 +96,17 @@ function fakeController() {
   };
 }
 
-function messengerHarness(dir, controller) {
+function messengerHarness(dir, controller, resolveWork = () => dir) {
   const ctx = { get: (name) => (name === 'sessionController' ? controller : null) };
   const runtime = createRuntime({ ctx, config: {} });
-  return createTools({ ctx, config: {}, cancelIssue: runtime.cancelIssue, workDir: () => dir });
+  return createTools({ ctx, config: {}, cancelIssue: runtime.cancelIssue, workDir: resolveWork });
 }
 
 const execAgent = { agent: { session: { header: { id: 'lead-1' } } } };
 
-async function sendMessenger(h, dir, sessionId) {
+async function sendMessenger(h, work, sessionId) {
   const codeOp = h.tools.find((t) => t.name === 'code_op');
-  return codeOp.execute({ op: 'messenger', work: dir, text: '把 #74 的结论发我', sessionId }, execAgent);
+  return codeOp.execute({ op: 'messenger', ...(work === undefined ? {} : { work }), text: '把 #74 的结论发我', sessionId }, execAgent);
 }
 
 test('messenger issue:<id> 投给台账 childId；真实 sessionId 原样投', async () => {
@@ -125,6 +125,51 @@ test('messenger issue:<id> 投给台账 childId；真实 sessionId 原样投', a
     const direct = await sendMessenger(h, dir, 'raw-session-1');
     assert.match(direct.report, /raw-session-1/);
     assert.equal(controller.prompts[1].sessionId, 'raw-session-1', '真实 sessionId 优先原样投');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('messenger issue:<id> 按项目名投：台账根走 workDir，不是 args.work 原文', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cs-msg-name-'));
+  const elsewhere = mkdtempSync(join(tmpdir(), 'cs-msg-other-'));
+  try {
+    // 同名陷阱：别的仓库也有一份台账，且它的 #74 指向另一个 childId。
+    await upsertIssue(dir, { id: '74', title: 'x', childId: 'child-A', status: 'RUNNING' });
+    await upsertIssue(elsewhere, { id: '74', title: 'x', childId: 'child-B', status: 'RUNNING' });
+    const controller = fakeController();
+    const asked = [];
+    // workDir 是唯一解析口径：项目名 → 仓库路径。若 issue: 分支退回用 args.work 原文，
+    // 这里就不会被问到，getIssue('proj-A') 落到宿主 cwd → NO_CHILD，用例立刻红。
+    const h = messengerHarness(dir, controller, (name) => {
+      asked.push(name);
+      return name === 'other' ? elsewhere : dir;
+    });
+
+    const byName = await sendMessenger(h, 'proj-A', 'issue:74');
+    assert.ok(asked.length >= 1 && asked.every((n) => n === 'proj-A'), `issue: 分支必须经 workDir 解析台账根，实际 ${JSON.stringify(asked)}`);
+    assert.match(byName.report, /child-A/, '投给项目对应仓库的 childId');
+    assert.equal(controller.prompts[0].sessionId, 'child-A');
+
+    const noWork = await sendMessenger(h, undefined, 'issue:74');
+    assert.ok(!asked.at(-1), `work 省略时也走 workDir（会话 cwd 口径），实际最后一次 ${JSON.stringify(asked.at(-1))}`);
+    assert.equal(controller.prompts[1].sessionId, 'child-A');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+test('cancel removeCopy=true：副本目录被手删、分支还在，也要把分支清掉', async () => {
+  const { dir, wt } = makeRepo('cs-cancel-gone-');
+  try {
+    await upsertIssue(dir, { id: '77', title: 'x', childId: 'c-1', status: 'RUNNING', worktree: wt });
+    rmSync(wt, { recursive: true, force: true });
+    const { opRegistry } = makeHarness(dir);
+    const res = await opRegistry.run('cancel', { work: dir, id: '77', removeCopy: true }, { dir, agent: null });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(git(['branch', '--list', 'issue-77'], dir).trim(), '', '残留分支被删');
+    assert.ok(!(await (await import('../lib/studio-store.js')).getIssue(dir, '77'))?.worktree, '台账指针清掉');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
